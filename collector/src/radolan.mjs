@@ -133,14 +133,8 @@ export async function enrichReferencesWithRadolan(location, references, fetchImp
     for (const reference of references) {
       const grid = byDate.get(reference.date)
       if (!grid) continue
-      reference.stationPrecipitationSum = reference.precipitationSum
-      reference.precipitationSum = grid.precipitationSum
+      // The grid has its own spatial and temporal support, even when station data is absent.
       reference.radolan = grid
-      reference.variableSources = {
-        ...(reference.variableSources ?? {}),
-        precipitation: grid.source,
-      }
-      reference.precipitationReferenceKind = grid.kind
       enriched += 1
     }
     return { status: enriched ? 'active' : 'unavailable', references: enriched }

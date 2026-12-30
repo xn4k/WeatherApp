@@ -69,7 +69,7 @@ Alte Prognosen werden nicht nachtraeglich umgeschrieben.
 
 ## 5. RADOLAN und Standorte
 
-Fuer abgeschlossene Tage laedt der Collector DWD RADOLAN SF. Der lokale Wert ist ein 3 x 3 Pixel grosses Flaechenmittel im 1-km-Raster. Stationsniederschlag bleibt separat im Referenzdokument erhalten; die aktive Niederschlagsquelle wird explizit markiert.
+Fuer abgeschlossene Tage laedt der Collector DWD RADOLAN SF. Der lokale Wert ist ein 3 x 3 Pixel grosses Flaechenmittel im 1-km-Raster. Er steht nur unter `radolan`. Fuer die Verifikation bleibt die vollstaendige RWS_10-Tagessumme der Station massgeblich. Das Radar fuellt keine Luecken.
 
 Zentral gesammelt werden Koeln, Berlin, Hamburg, Muenchen, Frankfurt und Stuttgart. Suchergebnisse in bis zu 35 km Entfernung werden dem passenden zentralen Firestore-Dokument zugeordnet. Andere Orte nutzen weiterhin den direkten Browser-Fallback.
 

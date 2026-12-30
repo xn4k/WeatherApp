@@ -29,6 +29,8 @@ Bei sechs Stationen vom 25. bis 28. Dezember 2026 waren alle 24 geprüften Stati
 
 Go und Vue erhalten fehlende Felder als null. Der Tagesvergleich gruppiert nach Datum und verwendet nur verfügbare Werte pro Messgröße. Die Sechs-Stunden-Angabe braucht sechs gültige Werte. Fehlende Regenreihen erzeugen weder trockene Szenarien noch eine Null-Linie im Diagramm. Die Tests decken echte Nullwerte, abgebrochene Reihen, fehlende Wettercodes und Zeitumstellungen ab.
 
+Bei der Nachprüfung bestanden 53 Collector-, 11 Frontend- und 15 Go-Tests. Der erste produktive Lauf zeigte, dass die RADOLAN-Anreicherung den Stationswert noch überschreiben konnte. Ein Regressionstest prüft den vollständigen Weg vom komprimierten Radarraster bis zum Referenzdokument für Stationswerte mit Regen, ohne Regen und mit Messlücke.
+
 ## Lokale Nachweise der ersten Prüfung
 
 | Prüfung | Ergebnis |
