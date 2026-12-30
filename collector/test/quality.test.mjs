@@ -69,3 +69,46 @@ test('disjoint days cannot activate weights, missing Brier scores cannot activat
   assert.equal(profile.status, 'active')
   assert.equal(profile.metricsByBucket['days-0-3'].a.precipitationPairedDays, 0)
 })
+
+import { localRainTotals } from '../src/dwd-observations.mjs'
+
+for (const [day, start, count] of [['2026-03-29', '2026-03-28T23:00Z', 138],
+  ['2026-07-07', '2026-07-06T22:00Z', 144], ['2026-10-25', '2026-10-24T22:00Z', 150]]) {
+  test('DWD interval ends for ' + day, () => {
+    const rows = Array.from({ length: count + 1 }, (_, index) => {
+      const stamp = new Date(Date.parse(start) + index * 600000).toISOString().replace(/\D/g, '').slice(0, 12)
+      return '2667;' + stamp + ';' + (index === 0 ? 99 : index === count ? 2 : 0)
+    })
+    const parse = lines => localRainTotals('STATIONS_ID;MESS_DATUM;RWS_10\n' + lines.join('\n'), '02667', [day], timezone).get(day)
+    const window = parse(rows)
+    assert.equal(window.expected, count)
+    assert.equal(window.sum, 2)
+    assert.equal(parse(rows.slice(0, -1)).sum, null)
+    assert.equal(parse([...rows, rows[1]]).sum, null)
+    assert.equal(parse(rows.map((row, i) => i === 3 ? row.replace(/;0$/, ';-999') : row)).sum, null)
+    assert.equal(measuredReference({ ...reference, precipitationSum: 2, rainWindow: window,
+      variableSources: { precipitation: 'dwd-cdc-rws10' } }).precipitationSum, 2)
+    assert.equal(measuredReference({ ...reference, precipitationSum: 2 }).precipitationSum, null)
+  })
+}
+
+import { collectOpenMeteo, MODEL_DEFINITIONS } from '../src/openmeteo.mjs'
+import { buildScenarioEngine } from '../src/forecast-analysis.mjs'
+
+test('all throttled sources share one retry delay', async () => {
+  const delays = []
+  let calls = 0
+  await assert.rejects(collectOpenMeteo({ latitude: 51, longitude: 7, timezone }, async () => {
+    calls++
+    return { ok: false, status: 429, headers: { get: () => '12' } }
+  }, null, async delay => delays.push(delay)), /Zu wenige/)
+  assert.deepEqual(delays, [13000])
+  assert.equal(calls, MODEL_DEFINITIONS.length * 2)
+})
+
+test('incomplete rain trajectories do not create dry scenarios', () => {
+  const daily = ['2026-03-30', '2026-03-31'].map(date => ({
+    date, temperatureMembers: [5, 6, 7, 8], precipitationMembers: [],
+  }))
+  assert.deepEqual(buildScenarioEngine([{ id: 'm', daily }]).windows, [])
+})

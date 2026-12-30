@@ -74,21 +74,32 @@ func summaries(models []ModelForecast) []ModelSummary {
 		if len(model.Daily) == 0 {
 			continue
 		}
+		today := model.Daily[0]
+		if today.TemperatureMax == nil || today.TemperatureMin == nil {
+			continue
+		}
 		var rain []float64
 		for _, point := range model.Hourly {
 			if len(point.Time) < 13 || len(model.Current.Time) < 13 || point.Time[:13] < model.Current.Time[:13] {
 				continue
 			}
-			rain = append(rain, point.PrecipitationProbability)
+			if point.PrecipitationProbability == nil {
+				break
+			}
+			rain = append(rain, *point.PrecipitationProbability)
 			if len(rain) == 6 {
 				break
 			}
 		}
+		var six *float64
+		if len(rain) == 6 {
+			six = optionalMedian(rain)
+		}
 		result = append(result, ModelSummary{
 			ID: model.ID, Label: model.Label,
-			TodayMax:        model.Daily[0].TemperatureMax,
-			TodayMin:        model.Daily[0].TemperatureMin,
-			NextSixHourRain: median(rain),
+			TodayMax:        *today.TemperatureMax,
+			TodayMin:        *today.TemperatureMin,
+			NextSixHourRain: six,
 		})
 	}
 	return result
@@ -99,7 +110,9 @@ func consensus(items []ModelSummary) Consensus {
 	for _, item := range items {
 		maxes = append(maxes, item.TodayMax)
 		mins = append(mins, item.TodayMin)
-		rain = append(rain, item.NextSixHourRain)
+		if item.NextSixHourRain != nil {
+			rain = append(rain, *item.NextSixHourRain)
+		}
 	}
 	spread := rangeOf(maxes)
 	agreement := "hoch"
@@ -110,49 +123,72 @@ func consensus(items []ModelSummary) Consensus {
 	}
 	return Consensus{
 		TodayMax: median(maxes), TodayMin: median(mins), MaxSpread: round1(spread),
-		Agreement: agreement, RainProbability: median(rain),
+		Agreement: agreement, RainProbability: optionalMedian(rain),
 	}
 }
 
 func consensusDays(models []ModelForecast) []DailyPoint {
-	maxDays := 0
+	grouped := map[string][]DailyPoint{}
+	var dates []string
 	for _, model := range models {
-		if len(model.Daily) > maxDays {
-			maxDays = len(model.Daily)
+		for _, point := range model.Daily {
+			if _, ok := grouped[point.Date]; !ok {
+				dates = append(dates, point.Date)
+			}
+			grouped[point.Date] = append(grouped[point.Date], point)
 		}
 	}
-	result := make([]DailyPoint, 0, maxDays)
-	for day := 0; day < maxDays; day++ {
+	sort.Strings(dates)
+	result := make([]DailyPoint, 0, len(dates))
+	for _, date := range dates {
 		var maxes, mins, rainProb, rain, winds, gusts []float64
-		var sample DailyPoint
 		var codes []int
-		for _, model := range models {
-			if day >= len(model.Daily) {
-				continue
+		sample := grouped[date][0]
+		for _, point := range grouped[date] {
+			if point.TemperatureMax != nil {
+				maxes = append(maxes, *point.TemperatureMax)
 			}
-			point := model.Daily[day]
-			sample = point
-			maxes = append(maxes, point.TemperatureMax)
-			mins = append(mins, point.TemperatureMin)
-			rainProb = append(rainProb, point.PrecipitationProbability)
-			rain = append(rain, point.Precipitation)
-			winds = append(winds, point.WindSpeedMax)
-			gusts = append(gusts, point.WindGustsMax)
-			codes = append(codes, point.WeatherCode)
+			if point.TemperatureMin != nil {
+				mins = append(mins, *point.TemperatureMin)
+			}
+			if point.PrecipitationProbability != nil {
+				rainProb = append(rainProb, *point.PrecipitationProbability)
+			}
+			if point.Precipitation != nil {
+				rain = append(rain, *point.Precipitation)
+			}
+			if point.WindSpeedMax != nil {
+				winds = append(winds, *point.WindSpeedMax)
+			}
+			if point.WindGustsMax != nil {
+				gusts = append(gusts, *point.WindGustsMax)
+			}
+			if point.WeatherCode != nil {
+				codes = append(codes, *point.WeatherCode)
+			}
 		}
-		if len(maxes) == 0 {
-			continue
+
+		sample.TemperatureMax = optionalMedian(maxes)
+		sample.TemperatureMin = optionalMedian(mins)
+		sample.PrecipitationProbability = optionalMedian(rainProb)
+		sample.Precipitation = optionalMedian(rain)
+		sample.WindSpeedMax = optionalMedian(winds)
+		sample.WindGustsMax = optionalMedian(gusts)
+		if len(codes) > 0 {
+			code := mode(codes)
+			sample.WeatherCode = &code
 		}
-		sample.TemperatureMax = median(maxes)
-		sample.TemperatureMin = median(mins)
-		sample.PrecipitationProbability = median(rainProb)
-		sample.Precipitation = median(rain)
-		sample.WindSpeedMax = median(winds)
-		sample.WindGustsMax = median(gusts)
-		sample.WeatherCode = mode(codes)
 		result = append(result, sample)
 	}
 	return result
+}
+
+func optionalMedian(values []float64) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	result := median(values)
+	return &result
 }
 
 func median(values []float64) float64 {

@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
               <strong>{{ model.label }}</strong>
               <span>{{ model.todayMin.toFixed(1) }}°</span>
               <span>{{ model.todayMax.toFixed(1) }}°</span>
-              <span>{{ Math.round(model.nextSixHourRain) }}%</span>
+              <span>{{ model.nextSixHourRain == null ? '—' : Math.round(model.nextSixHourRain) + '%' }}</span>
             </div>
           </div>
         </section>

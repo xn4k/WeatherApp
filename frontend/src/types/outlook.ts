@@ -9,6 +9,16 @@ import type {
   MosmixChallenger,
   ReferenceProfile,
 } from './evidence'
+import type {
+  CalibrationChallenger,
+  DataQuality,
+  ForecastAnalysis,
+  ForecastPassport,
+  ProbabilisticDiagnostics,
+  RadolanStatus,
+  RunMemory,
+} from './research'
+
 
 export type OutlookView = '16' | '30'
 
@@ -16,6 +26,11 @@ export interface OutlookModelDay {
   date: string
   temperatureMin: number
   temperatureMax: number
+  apparentTemperatureMin?: number | null
+  apparentTemperatureMax?: number | null
+  relativeHumidityMean?: number | null
+  dewPointMean?: number | null
+  windSpeedMean?: number | null
   precipitationProbability: number | null
   precipitation: number | null
 }
@@ -33,6 +48,11 @@ export interface EnsembleDay {
   temperatureMedian: number
   temperatureP10: number
   temperatureP90: number
+  apparentTemperatureMedian?: number | null
+  apparentTemperatureMaxMedian?: number | null
+  relativeHumidityMedian?: number | null
+  dewPointMedian?: number | null
+  windSpeedMedian?: number | null
   precipitationMedian: number | null
   precipitationP10: number | null
   precipitationP90: number | null
@@ -53,6 +73,11 @@ export interface FusionDay {
   temperatureP50: number
   temperatureP75: number
   temperatureP90: number
+  apparentTemperatureP50?: number | null
+  apparentTemperatureMaxP50?: number | null
+  relativeHumidityP50?: number | null
+  dewPointP50?: number | null
+  windSpeedP50?: number | null
   precipitationP10: number | null
   precipitationP50: number | null
   precipitationP90: number | null
@@ -90,6 +115,7 @@ export interface CalibrationStatus {
   activeBuckets: string[]
   metricsByBucket?: Record<string, Record<string, CalibrationModelMetrics>>
   weightsByBucket?: Record<string, CalibrationWeights>
+  diagnostics?: ProbabilisticDiagnostics | null
   evidence?: EvidenceProfile | null
   notice: string
 }
@@ -101,6 +127,12 @@ export interface OutlookFusion {
 }
 
 export interface Outlook {
+  runMemory?: RunMemory | null
+  forecastPassport?: ForecastPassport | null
+  analysis?: ForecastAnalysis | null
+  dataQuality?: DataQuality | null
+  calibrationChallenger?: CalibrationChallenger | null
+  radolanStatus?: RadolanStatus | null
   runStability?: RunStability
   mode: 'models' | 'ensemble'
   calibration?: CalibrationStatus | null

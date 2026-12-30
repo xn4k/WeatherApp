@@ -66,15 +66,25 @@ function bandPath(item: ChartSeries, inner = false) {
   const lower = inner ? item.innerLower : item.lower
   const upper = inner ? item.innerUpper : item.upper
   if (!lower || !upper) return ''
-  const points: string[] = []
-  upper.forEach((value, index) => {
-    if (value !== null) points.push(`${x(index).toFixed(1)},${y(value).toFixed(1)}`)
-  })
-  for (let index = lower.length - 1; index >= 0; index -= 1) {
-    const value = lower[index]
-    if (value !== null) points.push(`${x(index).toFixed(1)},${y(value).toFixed(1)}`)
+  const segments: string[] = []
+  let top: string[] = []
+  let bottom: string[] = []
+  function flush() {
+    if (top.length) segments.push('M' + [...top, ...bottom.reverse()].join(' L') + ' Z')
+    top = []
+    bottom = []
   }
-  return points.length ? `M${points.join(' L')} Z` : ''
+  upper.forEach((value, index) => {
+    const low = lower[index]
+    if (value == null || low == null || !Number.isFinite(value) || !Number.isFinite(low)) {
+      flush()
+      return
+    }
+    top.push(x(index).toFixed(1) + ',' + y(value).toFixed(1))
+    bottom.push(x(index).toFixed(1) + ',' + y(low).toFixed(1))
+  })
+  flush()
+  return segments.join(' ')
 }
 
 function setHover(event: PointerEvent) {

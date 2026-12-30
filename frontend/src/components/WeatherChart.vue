@@ -34,7 +34,7 @@ const visibleModels = computed(() =>
 
 const reference = computed(() => visibleModels.value[0]?.hourly ?? [])
 const values = computed(() =>
-  visibleModels.value.flatMap((model) => model.hourly.map((point) => point[metric.value])),
+  visibleModels.value.flatMap((model) => model.hourly.map((point) => point[metric.value])).filter((value): value is number => value !== null),
 )
 const minimum = computed(() => {
   if (metric.value === 'precipitationProbability') return 0
@@ -59,9 +59,12 @@ function y(value: number) {
 }
 
 function points(model: ModelForecast) {
-  return model.hourly
-    .map((point, index) => `${x(index).toFixed(1)},${y(point[metric.value]).toFixed(1)}`)
-    .join(' ')
+  return model.hourly.map((point, index) => {
+    const value = point[metric.value]
+    if (value == null) return ''
+    const command = model.hourly[index - 1]?.[metric.value] == null ? 'M' : 'L'
+    return command + x(index).toFixed(1) + ',' + y(value).toFixed(1)
+  }).join(' ')
 }
 
 function labelTime(value: string) {
@@ -165,29 +168,29 @@ function pointAt(model: ModelForecast): HourlyPoint | undefined {
           </template>
         </g>
 
-        <polyline
+        <path
           v-for="(model, index) in visibleModels"
           :key="model.id"
           class="model-line"
           :style="{ stroke: palette[index] }"
-          :points="points(model)"
+          :d="points(model)"
         />
 
         <g v-if="reference.length && chartFocused" class="cursor">
           <line :x1="x(activeIndex)" :x2="x(activeIndex)" y1="54" y2="304" />
-          <circle
-            v-for="(model, index) in visibleModels"
-            :key="model.id"
+          <template v-for="(model, index) in visibleModels" :key="model.id">
+          <circle v-if="pointAt(model)?.[metric] != null"
             :cx="x(activeIndex)"
-            :cy="y(pointAt(model)?.[metric] ?? 0)"
+            :cy="y(pointAt(model)![metric]!)"
             r="5"
             :style="{ fill: palette[index] }"
           />
+          </template>
         </g>
       </svg>
 
       <div
-        v-if="reference.length && chartFocused"
+        v-if="reference[activeIndex] && chartFocused"
         class="chart-tooltip"
         :class="{ right: activeIndex > reference.length / 2 }"
       >
@@ -195,7 +198,7 @@ function pointAt(model: ModelForecast): HourlyPoint | undefined {
         <span v-for="(model, index) in visibleModels" :key="model.id">
           <i :style="{ backgroundColor: palette[index] }"></i>
           {{ model.label }}
-          <b>{{ pointAt(model)?.[metric]?.toFixed(1) }} {{ selectedMetric.unit }}</b>
+          <b>{{ pointAt(model)?.[metric] == null ? '—' : pointAt(model)![metric]!.toFixed(1) + ' ' + selectedMetric.unit }}</b>
         </span>
       </div>
     </div>

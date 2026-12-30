@@ -108,9 +108,7 @@ func normalizeModel(daily map[string]json.RawMessage, dates []string, definition
 			Date: date, TemperatureMin: *minimum, TemperatureMax: *maximum,
 			PrecipitationProbability: nullableAt(probabilities, index),
 		}
-		if value := nullableAt(precipitation, index); value != nil {
-			point.Precipitation = *value
-		}
+		point.Precipitation = nullableAt(precipitation, index)
 		points = append(points, point)
 	}
 	return weather.OutlookModel{
@@ -195,7 +193,7 @@ func (c *Client) fetchEnsemble(ctx context.Context, coordinates weather.Coordina
 		points = append(points, weather.EnsembleDay{
 			Date:              date,
 			TemperatureMedian: quantile(tempValues, .5), TemperatureP10: quantile(tempValues, .1), TemperatureP90: quantile(tempValues, .9),
-			PrecipitationMedian: quantile(rainValues, .5), PrecipitationP10: quantile(rainValues, .1), PrecipitationP90: quantile(rainValues, .9),
+			PrecipitationMedian: optionalQuantile(rainValues, .5), PrecipitationP10: optionalQuantile(rainValues, .1), PrecipitationP90: optionalQuantile(rainValues, .9),
 			TemperatureMembers: tempValues, PrecipitationMembers: rainValues,
 		})
 	}
@@ -257,6 +255,13 @@ func decodeNullable(daily map[string]json.RawMessage, key string) ([]*float64, e
 	return values, nil
 }
 
+func nullableCode(values []*int, index int) *int {
+	if index < 0 || index >= len(values) {
+		return nil
+	}
+	return values[index]
+}
+
 func nullableAt(values []*float64, index int) *float64 {
 	if index < 0 || index >= len(values) {
 		return nil
@@ -272,6 +277,9 @@ func decodeMembers(daily map[string]json.RawMessage, prefix string) ([][]*float6
 		}
 	}
 	sort.Strings(keys)
+	if len(keys) == 0 && prefix == "precipitation_sum" {
+		return nil, nil
+	}
 	if len(keys) == 0 {
 		return nil, fmt.Errorf("missing ensemble field %s", prefix)
 	}
@@ -294,6 +302,14 @@ func memberValuesAt(series [][]*float64, index int) []float64 {
 		}
 	}
 	return values
+}
+
+func optionalQuantile(values []float64, p float64) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	result := quantile(values, p)
+	return &result
 }
 
 func quantile(values []float64, probability float64) float64 {

@@ -58,7 +58,7 @@ export function buildSkillFusion(models, profile = null, issuedDate = null) {
   const daily = dates.flatMap((date) => {
     const active = eligible.flatMap((model) => {
       const day = model.daily.find((candidate) => candidate.date === date)
-      return day?.temperatureMembers.length ? [{ model, day }] : []
+      return day?.temperatureMembers.some(Number.isFinite) ? [{ model, day }] : []
     })
     if (!active.length) return []
 
@@ -78,7 +78,7 @@ export function buildSkillFusion(models, profile = null, issuedDate = null) {
       .filter(({ day }) => day.precipitationMembers.some(Number.isFinite))
       .map(({ model, day }) => ({ modelId: model.id, values: day.precipitationMembers }))
     const temperatureQuantile = (probability) => round(
-      skillWeightedQuantile(temperatures, probability, temperatureWeights) ?? 0,
+      skillWeightedQuantile(temperatures, probability, temperatureWeights),
     )
     const precipitationQuantile = (probability) => round(
       skillWeightedQuantile(precipitation, probability, precipitationWeights),

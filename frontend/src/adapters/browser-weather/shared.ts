@@ -48,7 +48,7 @@ export function round1(value: number) {
 }
 
 export function median(values: number[]) {
-  if (!values.length) return 0
+  if (!values.length) throw new Error('Keine gültigen Modellwerte.')
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
   return round1(
@@ -59,7 +59,7 @@ export function median(values: number[]) {
 }
 
 export function quantile(values: number[], probability: number) {
-  if (!values.length) return 0
+  if (!values.length) throw new Error('Keine gültigen Modellwerte.')
   const sorted = [...values].sort((a, b) => a - b)
   const position = Math.max(0, Math.min(1, probability)) * (sorted.length - 1)
   const lower = Math.floor(position)

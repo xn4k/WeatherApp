@@ -161,6 +161,7 @@ export interface ReferenceProfile {
   status: 'active' | 'fallback'
   station: WeatherStation | null
   latestObservationDate?: string | null
+  localRain?: { count: number; expected: number; sum: number | null } | null
   latestQualityStatus?: 'final' | 'provisional' | null
   climateMethod?: string | null
   climateUpdatedAt?: string | null

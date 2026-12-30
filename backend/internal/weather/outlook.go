@@ -14,7 +14,7 @@ type OutlookModelDay struct {
 	TemperatureMin           float64  `json:"temperatureMin"`
 	TemperatureMax           float64  `json:"temperatureMax"`
 	PrecipitationProbability *float64 `json:"precipitationProbability"`
-	Precipitation            float64  `json:"precipitation"`
+	Precipitation            *float64 `json:"precipitation"`
 }
 
 type OutlookModel struct {
@@ -30,9 +30,9 @@ type EnsembleDay struct {
 	TemperatureMedian    float64   `json:"temperatureMedian"`
 	TemperatureP10       float64   `json:"temperatureP10"`
 	TemperatureP90       float64   `json:"temperatureP90"`
-	PrecipitationMedian  float64   `json:"precipitationMedian"`
-	PrecipitationP10     float64   `json:"precipitationP10"`
-	PrecipitationP90     float64   `json:"precipitationP90"`
+	PrecipitationMedian  *float64  `json:"precipitationMedian"`
+	PrecipitationP10     *float64  `json:"precipitationP10"`
+	PrecipitationP90     *float64  `json:"precipitationP90"`
 	TemperatureMembers   []float64 `json:"-"`
 	PrecipitationMembers []float64 `json:"-"`
 }
@@ -47,19 +47,19 @@ type EnsembleModel struct {
 }
 
 type FusionDay struct {
-	Date                string  `json:"date"`
-	TemperatureP10      float64 `json:"temperatureP10"`
-	TemperatureP25      float64 `json:"temperatureP25"`
-	TemperatureP50      float64 `json:"temperatureP50"`
-	TemperatureP75      float64 `json:"temperatureP75"`
-	TemperatureP90      float64 `json:"temperatureP90"`
-	PrecipitationP10    float64 `json:"precipitationP10"`
-	PrecipitationP50    float64 `json:"precipitationP50"`
-	PrecipitationP90    float64 `json:"precipitationP90"`
-	RainProbability1mm  float64 `json:"rainProbability1mm"`
-	RainProbability10mm float64 `json:"rainProbability10mm"`
-	ModelCount          int     `json:"modelCount"`
-	MemberCount         int     `json:"memberCount"`
+	Date                string   `json:"date"`
+	TemperatureP10      float64  `json:"temperatureP10"`
+	TemperatureP25      float64  `json:"temperatureP25"`
+	TemperatureP50      float64  `json:"temperatureP50"`
+	TemperatureP75      float64  `json:"temperatureP75"`
+	TemperatureP90      float64  `json:"temperatureP90"`
+	PrecipitationP10    *float64 `json:"precipitationP10"`
+	PrecipitationP50    *float64 `json:"precipitationP50"`
+	PrecipitationP90    *float64 `json:"precipitationP90"`
+	RainProbability1mm  *float64 `json:"rainProbability1mm"`
+	RainProbability10mm *float64 `json:"rainProbability10mm"`
+	ModelCount          int      `json:"modelCount"`
+	MemberCount         int      `json:"memberCount"`
 }
 
 type Fusion struct {
@@ -167,7 +167,7 @@ func fuseEnsembles(models []EnsembleModel) *Fusion {
 			continue
 		}
 		for _, day := range model.Daily {
-			temperatures, precipitation := pairedFiniteMembers(day.TemperatureMembers, day.PrecipitationMembers)
+			temperatures, precipitation := finiteMembers(day.TemperatureMembers), finiteMembers(day.PrecipitationMembers)
 			if len(temperatures) == 0 {
 				continue
 			}
@@ -194,6 +194,12 @@ func fuseEnsembles(models []EnsembleModel) *Fusion {
 		for _, members := range memberSets {
 			memberCount += len(members.temperature)
 		}
+		rainValue := func(value float64) *float64 {
+			if len(precipitation) == 0 {
+				return nil
+			}
+			return &value
+		}
 		daily = append(daily, FusionDay{
 			Date:                date,
 			TemperatureP10:      roundFusion(weightedQuantile(temperatures, .10), 1),
@@ -201,11 +207,11 @@ func fuseEnsembles(models []EnsembleModel) *Fusion {
 			TemperatureP50:      roundFusion(weightedQuantile(temperatures, .50), 1),
 			TemperatureP75:      roundFusion(weightedQuantile(temperatures, .75), 1),
 			TemperatureP90:      roundFusion(weightedQuantile(temperatures, .90), 1),
-			PrecipitationP10:    roundFusion(weightedQuantile(precipitation, .10), 2),
-			PrecipitationP50:    roundFusion(weightedQuantile(precipitation, .50), 2),
-			PrecipitationP90:    roundFusion(weightedQuantile(precipitation, .90), 2),
-			RainProbability1mm:  roundFusion(weightedProbabilityAtLeast(precipitation, 1)*100, 1),
-			RainProbability10mm: roundFusion(weightedProbabilityAtLeast(precipitation, 10)*100, 1),
+			PrecipitationP10:    rainValue(roundFusion(weightedQuantile(precipitation, .10), 2)),
+			PrecipitationP50:    rainValue(roundFusion(weightedQuantile(precipitation, .50), 2)),
+			PrecipitationP90:    rainValue(roundFusion(weightedQuantile(precipitation, .90), 2)),
+			RainProbability1mm:  rainValue(roundFusion(weightedProbabilityAtLeast(precipitation, 1)*100, 1)),
+			RainProbability10mm: rainValue(roundFusion(weightedProbabilityAtLeast(precipitation, 10)*100, 1)),
 			ModelCount:          len(memberSets),
 			MemberCount:         memberCount,
 		})
@@ -218,38 +224,24 @@ func fuseEnsembles(models []EnsembleModel) *Fusion {
 	}
 }
 
-func pairedFiniteMembers(temperatures, precipitation []float64) ([]float64, []float64) {
-	count := len(temperatures)
-	if len(precipitation) < count {
-		count = len(precipitation)
-	}
-	cleanTemperatures := make([]float64, 0, count)
-	cleanPrecipitation := make([]float64, 0, count)
-	for index := 0; index < count; index++ {
-		if !finite(temperatures[index]) || !finite(precipitation[index]) {
-			continue
+func finiteMembers(values []float64) []float64 {
+	var result []float64
+	for _, value := range values {
+		if finite(value) {
+			result = append(result, value)
 		}
-		cleanTemperatures = append(cleanTemperatures, temperatures[index])
-		cleanPrecipitation = append(cleanPrecipitation, precipitation[index])
 	}
-	return cleanTemperatures, cleanPrecipitation
+	return result
 }
 
 func balancedSamples(models []fusionMemberSet) ([]weightedValue, []weightedValue) {
-	if len(models) == 0 {
-		return nil, nil
-	}
-	temperatures := make([]weightedValue, 0)
-	precipitation := make([]weightedValue, 0)
-	modelWeight := 1 / float64(len(models))
+	var temperatures, precipitation []weightedValue
 	for _, model := range models {
-		if len(model.temperature) == 0 {
-			continue
+		for _, value := range model.temperature {
+			temperatures = append(temperatures, weightedValue{value, 1 / float64(len(model.temperature))})
 		}
-		memberWeight := modelWeight / float64(len(model.temperature))
-		for index := range model.temperature {
-			temperatures = append(temperatures, weightedValue{value: model.temperature[index], weight: memberWeight})
-			precipitation = append(precipitation, weightedValue{value: model.precipitation[index], weight: memberWeight})
+		for _, value := range model.precipitation {
+			precipitation = append(precipitation, weightedValue{value, 1 / float64(len(model.precipitation))})
 		}
 	}
 	return temperatures, precipitation

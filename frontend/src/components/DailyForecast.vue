@@ -32,26 +32,26 @@ function dateLabel(value: string) {
           <strong>{{ weekday(day.date, index) }}</strong>
           <span>{{ dateLabel(day.date) }}</span>
         </div>
-        <div class="condition-mark" :class="{ wet: day.precipitationProbability >= 50 }">
+        <div class="condition-mark" :class="{ wet: day.precipitationProbability !== null && day.precipitationProbability >= 50 }">
           <span></span>
         </div>
-        <p>{{ weatherLabel(day.weatherCode) }}</p>
+        <p>{{ day.weatherCode === null ? 'Keine Angabe' : weatherLabel(day.weatherCode) }}</p>
         <div class="temperatures">
-          <strong>{{ Math.round(day.temperatureMax) }}°</strong>
-          <span>{{ Math.round(day.temperatureMin) }}°</span>
+          <strong>{{ day.temperatureMax === null ? '—' : Math.round(day.temperatureMax) + '°' }}</strong>
+          <span>{{ day.temperatureMin === null ? '—' : Math.round(day.temperatureMin) + '°' }}</span>
         </div>
         <dl>
           <div>
             <dt>Regen</dt>
-            <dd>{{ Math.round(day.precipitationProbability) }}%</dd>
+            <dd>{{ day.precipitationProbability === null ? '—' : Math.round(day.precipitationProbability) + '%' }}</dd>
           </div>
           <div>
             <dt>Menge</dt>
-            <dd>{{ day.precipitation.toFixed(1) }} mm</dd>
+            <dd>{{ day.precipitation === null ? '—' : day.precipitation.toFixed(1) + ' mm' }}</dd>
           </div>
           <div>
             <dt>Wind</dt>
-            <dd>{{ Math.round(day.windSpeedMax) }} km/h</dd>
+            <dd>{{ day.windSpeedMax === null ? '—' : Math.round(day.windSpeedMax) + ' km/h' }}</dd>
           </div>
         </dl>
       </article>

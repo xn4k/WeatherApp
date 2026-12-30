@@ -32,21 +32,21 @@ interface RawForecast {
   }
   hourly: {
     time: string[]
-    temperature_2m: number[]
-    precipitation_probability: number[]
-    precipitation: number[]
-    wind_speed_10m: number[]
-    wind_gusts_10m: number[]
+    temperature_2m: (number | null)[]
+    precipitation_probability: (number | null)[]
+    precipitation: (number | null)[]
+    wind_speed_10m: (number | null)[]
+    wind_gusts_10m: (number | null)[]
   }
   daily: {
     time: string[]
-    weather_code: number[]
-    temperature_2m_max: number[]
-    temperature_2m_min: number[]
-    precipitation_probability_max: number[]
-    precipitation_sum: number[]
-    wind_speed_10m_max: number[]
-    wind_gusts_10m_max: number[]
+    weather_code: (number | null)[]
+    temperature_2m_max: (number | null)[]
+    temperature_2m_min: (number | null)[]
+    precipitation_probability_max: (number | null)[]
+    precipitation_sum: (number | null)[]
+    wind_speed_10m_max: (number | null)[]
+    wind_gusts_10m_max: (number | null)[]
     sunrise: string[]
     sunset: string[]
   }
@@ -71,9 +71,23 @@ function modelURL(latitude: number, longitude: number, model: string) {
   })
 }
 
-function normalizeModel(raw: RawForecast, id: string, label: string): ModelForecast {
+function measurement(values: (number | null)[] | undefined, index: number) {
+  const value = values?.[index]
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function optionalMedian(values: (number | null)[]) {
+  const valid = values.filter((value): value is number => Number.isFinite(value))
+  return valid.length ? median(valid) : null
+}
+
+export function normalizeModel(raw: RawForecast, id: string, label: string): ModelForecast {
   if (!raw.current?.time || !raw.daily?.time?.length || !raw.hourly?.time?.length ||
-      Object.entries(raw.current).some(([key, value]) => key !== 'time' && !Number.isFinite(value))) {
+      raw.current.time.slice(0, 10) !== raw.daily.time[0] ||
+      ![raw.current.temperature_2m, raw.current.apparent_temperature, raw.current.relative_humidity_2m,
+        raw.current.precipitation, raw.current.weather_code, raw.current.surface_pressure,
+        raw.current.wind_speed_10m, raw.current.wind_direction_10m, raw.current.wind_gusts_10m,
+        raw.daily.temperature_2m_max?.[0], raw.daily.temperature_2m_min?.[0]].every(Number.isFinite)) {
     throw new Error('Unvollständige Modellwerte.')
   }
   return {
@@ -93,42 +107,45 @@ function normalizeModel(raw: RawForecast, id: string, label: string): ModelForec
     },
     hourly: raw.hourly.time.map((time, index) => ({
       time,
-      temperature: at(raw.hourly.temperature_2m, index, 0),
-      precipitationProbability: at(raw.hourly.precipitation_probability, index, 0),
-      precipitation: at(raw.hourly.precipitation, index, 0),
-      windSpeed: at(raw.hourly.wind_speed_10m, index, 0),
-      windGusts: at(raw.hourly.wind_gusts_10m, index, 0),
+      temperature: measurement(raw.hourly.temperature_2m, index),
+      precipitationProbability: measurement(raw.hourly.precipitation_probability, index),
+      precipitation: measurement(raw.hourly.precipitation, index),
+      windSpeed: measurement(raw.hourly.wind_speed_10m, index),
+      windGusts: measurement(raw.hourly.wind_gusts_10m, index),
     })),
     daily: raw.daily.time.map((date, index) => ({
       date,
-      weatherCode: at(raw.daily.weather_code, index, 0),
-      temperatureMax: at(raw.daily.temperature_2m_max, index, 0),
-      temperatureMin: at(raw.daily.temperature_2m_min, index, 0),
-      precipitationProbability: at(raw.daily.precipitation_probability_max, index, 0),
-      precipitation: at(raw.daily.precipitation_sum, index, 0),
-      windSpeedMax: at(raw.daily.wind_speed_10m_max, index, 0),
-      windGustsMax: at(raw.daily.wind_gusts_10m_max, index, 0),
+      weatherCode: measurement(raw.daily.weather_code, index),
+      temperatureMax: measurement(raw.daily.temperature_2m_max, index),
+      temperatureMin: measurement(raw.daily.temperature_2m_min, index),
+      precipitationProbability: measurement(raw.daily.precipitation_probability_max, index),
+      precipitation: measurement(raw.daily.precipitation_sum, index),
+      windSpeedMax: measurement(raw.daily.wind_speed_10m_max, index),
+      windGustsMax: measurement(raw.daily.wind_gusts_10m_max, index),
       sunrise: at(raw.daily.sunrise, index, ''),
       sunset: at(raw.daily.sunset, index, ''),
     })),
   }
 }
 
-function summarize(models: ModelForecast[]): ModelSummary[] {
+export function summarize(models: ModelForecast[]): ModelSummary[] {
   return models.flatMap((model) => {
     const today = model.daily[0]
-    if (!today) return []
+    if (today?.temperatureMin == null || today.temperatureMax == null) return []
+    const rain = model.hourly.filter(point => point.time.slice(0, 13) >= model.current.time.slice(0, 13))
+      .slice(0, 6).map(point => point.precipitationProbability).filter((value): value is number => value !== null)
     return [{
       id: model.id,
       label: model.label,
       todayMax: today.temperatureMax,
       todayMin: today.temperatureMin,
-      nextSixHourRain: median(model.hourly.filter(point => point.time.slice(0, 13) >= model.current.time.slice(0, 13)).slice(0, 6).map((point) => point.precipitationProbability)),
+      nextSixHourRain: rain.length === 6 ? median(rain) : null,
     }]
   })
 }
 
 function mode(values: number[]) {
+  if (!values.length) return null
   const counts = new Map<number, number>()
   let selected = 0
   let best = 0
@@ -143,20 +160,20 @@ function mode(values: number[]) {
   return selected
 }
 
-function consensusDays(models: ModelForecast[]): DailyPoint[] {
-  const length = Math.max(...models.map((model) => model.daily.length))
-  return Array.from({ length }, (_, index) => {
-    const points = models.map((model) => model.daily[index]).filter(Boolean)
+export function consensusDays(models: ModelForecast[]): DailyPoint[] {
+  const dates = [...new Set(models.flatMap(model => model.daily.map(day => day.date)))].sort()
+  return dates.map(date => {
+    const points = models.flatMap(model => model.daily.filter(day => day.date === date))
     const sample = points[0]
     return {
       ...sample,
-      temperatureMax: median(points.map((point) => point.temperatureMax)),
-      temperatureMin: median(points.map((point) => point.temperatureMin)),
-      precipitationProbability: median(points.map((point) => point.precipitationProbability)),
-      precipitation: median(points.map((point) => point.precipitation)),
-      windSpeedMax: median(points.map((point) => point.windSpeedMax)),
-      windGustsMax: median(points.map((point) => point.windGustsMax)),
-      weatherCode: mode(points.map((point) => point.weatherCode)),
+      temperatureMax: optionalMedian(points.map((point) => point.temperatureMax)),
+      temperatureMin: optionalMedian(points.map((point) => point.temperatureMin)),
+      precipitationProbability: optionalMedian(points.map((point) => point.precipitationProbability)),
+      precipitation: optionalMedian(points.map((point) => point.precipitation)),
+      windSpeedMax: optionalMedian(points.map((point) => point.windSpeedMax)),
+      windGustsMax: optionalMedian(points.map((point) => point.windGustsMax)),
+      weatherCode: mode(points.map((point) => point.weatherCode).filter((value): value is number => value !== null)),
     }
   })
 }
@@ -167,7 +184,7 @@ export async function getBrowserForecast(
   name: string,
   signal?: AbortSignal,
 ): Promise<Forecast> {
-  return cached(`forecast:${latitude.toFixed(4)}:${longitude.toFixed(4)}:${name}`, 10 * 60_000, async () => {
+  return cached(`forecast-v2:${latitude.toFixed(4)}:${longitude.toFixed(4)}:${name}`, 10 * 60_000, async () => {
     const outcomes = await Promise.allSettled(
       modelDefinitions.map(async (definition) => {
         const raw = await fetchJSON<RawForecast>(
@@ -200,7 +217,7 @@ export async function getBrowserForecast(
         todayMin: median(mins),
         maxSpread: round1(spread),
         agreement: spread > 4 ? 'niedrig' : spread > 2 ? 'mittel' : 'hoch',
-        rainProbability: median(summaries.map((item) => item.nextSixHourRain)),
+        rainProbability: optionalMedian(summaries.map((item) => item.nextSixHourRain)),
       },
     }
   })

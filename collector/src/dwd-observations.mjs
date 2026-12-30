@@ -146,6 +146,13 @@ export async function loadDwdObservations(
   { fetchImpl = fetch, includeHistorical = false } = {},
 ) {
   const stations = parseStationCatalog(await fetchText(CATALOG_URL, fetchImpl))
+  const recentListing = await fetchText(`${BASE}/recent/`, fetchImpl)
+  const availableStationIds = new Set(
+    [...recentListing.matchAll(/tageswerte_KL_(\d{5})_akt\.zip/g)].map((match) => match[1]),
+  )
+  for (let index = stations.length - 1; index >= 0; index -= 1) {
+    if (!availableStationIds.has(stations[index].id)) stations.splice(index, 1)
+  }
   const station = selectStation(location, stations)
   const recentName = `tageswerte_KL_${station.id}_akt.zip`
   const recentBytes = await fetchBytes(`${BASE}/recent/${recentName}`, fetchImpl)
@@ -171,6 +178,60 @@ export async function loadDwdObservations(
   }
 }
 
+// DWD RWS_10 is stamped at the end of each UTC interval. KL RSK
+// has a different observation window and stays in the climate archive.
+export function localRainTotals(text, stationId, dates, timezone) {
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone: timezone })
+  const step = 600000
+  const windows = new Map()
+  for (const date of dates) {
+    const noon = Date.parse(date + 'T12:00Z')
+    let start = noon
+    let end = noon
+    while (format.format(start - step) === date) start -= step
+    while (format.format(end) === date) end += step
+    windows.set(date, { start, end })
+  }
+  const [header, ...lines] = text.trim().split(/\r?\n/)
+  const fields = header.split(';').map(s => s.trim())
+  const [id, stamp, rain] = ['STATIONS_ID', 'MESS_DATUM', 'RWS_10'].map(key => fields.indexOf(key))
+  if (Math.min(id, stamp, rain) < 0) throw new Error('DWD RWS_10 fehlt.')
+  const values = new Map()
+  for (const line of lines) {
+    const cells = line.split(';')
+    if (cells[id]?.trim().padStart(5, '0') !== stationId) continue
+    const digits = cells[stamp]?.trim()
+    if (!/^\d{12}$/.test(digits)) continue
+    const time = Date.parse(isoDate(digits.slice(0, 8)) + 'T' + digits.slice(8, 10) + ':' + digits.slice(10) + 'Z')
+    if (!Number.isFinite(time) || time % step || digits.slice(8, 10) === '24') continue
+    const amount = numeric(cells[rain])
+    values.set(time, !values.has(time) && amount >= 0 ? amount : null)
+  }
+  const totals = new Map()
+  for (const [date, { start, end }] of windows) {
+    let count = 0
+    let sum = 0
+    for (let time = start + step; time <= end; time += step) {
+      const amount = values.get(time)
+      if (!Number.isFinite(amount)) continue
+      count++
+      sum += amount
+    }
+    const expected = (end - start) / step
+    totals.set(date, {
+      startUTC: new Date(start).toISOString(), endUTC: new Date(end).toISOString(),
+      count, expected, sum: count === expected ? round(sum, 2) : null,
+    })
+  }
+  return totals
+}
+
+export async function loadLocalRain(stationId, dates, timezone, fetchImpl = fetch) {
+  const base = BASE.replace('/daily/kl', '/10_minutes/precipitation')
+  const bytes = await fetchBytes(base + '/recent/10minutenwerte_nieder_' + stationId + '_akt.zip', fetchImpl)
+  return localRainTotals(archiveText(bytes), stationId, dates, timezone)
+}
+
 export function stationReferences(bundle, dates) {
   const wanted = new Set(dates)
   return bundle.recent.filter((entry) => wanted.has(entry.date)).map((entry) => ({
@@ -178,7 +239,9 @@ export function stationReferences(bundle, dates) {
     source: entry.source,
     kind: entry.kind,
     temperatureMean: entry.temperatureMean,
-    precipitationSum: entry.precipitationSum,
+    klPrecipitationSum: entry.precipitationSum,
+    rainWindow: bundle.rainWindows?.get(entry.date) ?? null,
+    precipitationSum: bundle.rainWindows?.get(entry.date)?.sum ?? null,
     temperatureMin: entry.temperatureMin,
     temperatureMax: entry.temperatureMax,
     sunshineHours: entry.sunshineHours,

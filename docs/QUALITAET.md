@@ -4,7 +4,7 @@
 
 Die Vue-App bezieht die Kurzfristprognose über die Go-API oder direkt von Open-Meteo. Das aktuelle Wetter stammt aus einem Modell. Die Werte der DWD-Station dienen der späteren Prüfung. Nur im Firebase-Modus fragt die 30-Tage-Ansicht zuerst den zentralen Lauf ab. Für andere Koordinaten und direkte Läufe fehlt die persönliche Modellhistorie. Die Oberfläche markiert diese Lücke.
 
-Der Collector verarbeitet vier geplante Läufe täglich. Nur Köln ist konfiguriert. Beim lokalen Abruf lag Station 02667 Köln/Bonn 17,1 km vom Prognosepunkt entfernt, mit 39 m Höhenunterschied. Das begrenzt besonders die Aussagekraft bei lokalem Regen. MOSMIX 10513 bleibt eine separate Punktprognose. EC46 wird separat angezeigt.
+Der Collector verarbeitet vier geplante Läufe täglich. Überwacht werden Berlin, Hamburg, München, Frankfurt am Main, Stuttgart und Köln. Beim lokalen Abruf lag Station 02667 Köln/Bonn 17,1 km vom Prognosepunkt entfernt, mit 39 m Höhenunterschied. Das begrenzt besonders die Aussagekraft bei lokalem Regen. MOSMIX 10513 bleibt eine separate Punktprognose. EC46 wird separat angezeigt.
 
 ## Was die Auswertung jetzt misst
 
@@ -21,7 +21,15 @@ Bei Ausfällen liefert Go Kurzfristdaten höchstens eine Stunde und Ausblicke h�
 
 Die Übersicht zeigt die Spanne der heutigen Modellhöchstwerte. Die sechs Regenstunden beginnen mit der aktuellen Modellstunde. Ortswechsel verwerfen alte Antworten. Bei Verbindungsverlust bleibt der letzte Stand sichtbar, die App lädt nach Rückkehr der Verbindung neu. Eine PWA mit Offline-Kaltstart bleibt offen. Ein Service Worker müsste auch bei Versionswechseln die dynamischen Module konsistent halten und veraltete Wetterdaten zuverlässig kennzeichnen.
 
-## Lokale Nachweise
+## Nachprüfung von Messfenstern und Lücken
+
+Die [Stationsmetadaten Köln/Bonn](https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/daily/kl/recent/tageswerte_KL_02667_akt.zip) nennen für RSK seit April 2001 nominell 06 UTC bis 06 UTC am Folgetag (05:51 bis 05:50 UTC). Dieser Wert bleibt im Klimakalender. Verifikation v2 verwendet ausschließlich vollständige lokale Summen aus [RWS_10](https://cdc.dwd.de/sdi/pid/OBS_DEU_PT10M_RR/BESCHREIBUNG_OBS_DEU_PT10M_RR_de.pdf). Die UTC-Zeitstempel kennzeichnen Intervallenden. Der erste Wert endet um 00:10 Ortszeit, der letzte um 00:00 am Folgetag. Je nach Zeitumstellung werden 138, 144 oder 150 gültige eindeutige Intervalle verlangt. RADOLAN bleibt eine getrennte Flächenreferenz.
+
+Bei sechs Stationen vom 25. bis 28. Dezember 2026 waren alle 24 geprüften Stationstage vollständig. Am 28. Dezember lag Köln/Bonn bei 1,70 mm lokal gegenüber 0,9 mm KL. Die 1-mm-Schwelle wird damit unterschiedlich bewertet. Das ist ein Nachweis der Auswirkung des Zeitfensters auf den Vergleich. Die Reihen können sich auch in Auflösung und Qualitätsprüfung unterscheiden.
+
+Go und Vue erhalten fehlende Felder als null. Der Tagesvergleich gruppiert nach Datum und verwendet nur verfügbare Werte pro Messgröße. Die Sechs-Stunden-Angabe braucht sechs gültige Werte. Fehlende Regenreihen erzeugen weder trockene Szenarien noch eine Null-Linie im Diagramm. Die Tests decken echte Nullwerte, abgebrochene Reihen, fehlende Wettercodes und Zeitumstellungen ab.
+
+## Lokale Nachweise der ersten Prüfung
 
 | Prüfung | Ergebnis |
 | --- | --- |
@@ -34,4 +42,4 @@ Die Übersicht zeigt die Spanne der heutigen Modellhöchstwerte. Die sechs Regen
 
 ## Grenzen und nächste Schritte
 
-Eine Verbesserung realer MAE-, Bias- oder CRPS-Werte ist noch offen. Dafür müssen neue Zukunftstage vorliegen. Die Tests ersetzen weder einen Firestore-Integrationstest noch einen produktiven Actions-Lauf. Ein vollständiger Offline- und Screenreader-Test steht aus. Die zeitliche Deckung der DWD-Tagesmessfenster mit lokalen Modellkalendertagen, insbesondere für Niederschlag, sollte mit Stundenmessungen geprüft werden. Auch einzelne fehlende Stunden- und Tagesfelder in den Kurzfristadaptern können weiterhin als Null erscheinen. Weitere Ziele sind saisonale Auswertung, Drift-Erkennung, RADOLAN und Regenkalibrierung.
+Eine Verbesserung realer MAE-, Bias- oder CRPS-Werte ist noch offen. Dafür müssen neue Zukunftstage vorliegen. Die Tests ersetzen weder einen Firestore-Integrationstest noch einen produktiven Actions-Lauf. Ein vollständiger Offline- und Screenreader-Test steht aus. Die Temperaturreferenz TMK bleibt ein DWD-Tagesmittel. Weitere Ziele sind saisonale Auswertung, Drift-Erkennung und Regenkalibrierung.

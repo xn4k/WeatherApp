@@ -4,7 +4,7 @@ import type { CalibrationStatus } from '../types/outlook'
 defineProps<{ calibration: CalibrationStatus }>()
 
 const bucketLabels: Record<string, string> = {
-  'days-0-3': 'Tag 0–3',
+  'days-0-3': 'Tag 1–3',
   'days-4-7': 'Tag 4–7',
   'days-8-15': 'Tag 8–15',
   'days-16-30': 'Tag 16–30',

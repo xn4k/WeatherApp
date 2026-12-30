@@ -104,3 +104,14 @@ func TestEnsembleDefinitionsCoverFusionSourcesAndEC46(t *testing.T) {
 		}
 	}
 }
+
+func TestShortForecastNullAndZero(t *testing.T) {
+	var raw forecastResponse
+	if err := json.Unmarshal([]byte(`{"hourly":{"precipitation_probability":[0,null]},"daily":{"weather_code":[null,0]}}`), &raw); err != nil {
+		t.Fatal(err)
+	}
+	rain := raw.Hourly.PrecipitationProbability
+	if *nullableAt(rain, 0) != 0 || nullableAt(rain, 1) != nil || nullableAt(rain, 2) != nil || nullableCode(raw.Daily.WeatherCode, 0) != nil || *nullableCode(raw.Daily.WeatherCode, 1) != 0 {
+		t.Fatal(raw)
+	}
+}

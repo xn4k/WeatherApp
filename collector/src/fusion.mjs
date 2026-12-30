@@ -49,6 +49,10 @@ export function modelBalancedProbability(groups, threshold) {
 }
 
 export function summarizeModel(model) {
+  const optionalMedian = (values, precision = 1) => {
+    const result = quantile(values ?? [], 0.5)
+    return result === null ? null : round(result, precision)
+  }
   return {
     id: model.id,
     name: model.name,
@@ -56,9 +60,14 @@ export function summarizeModel(model) {
     memberCount: model.memberCount,
     daily: model.daily.map((day) => ({
       date: day.date,
-      temperatureMedian: round(quantile(day.temperatureMembers, 0.5) ?? 0),
-      temperatureP10: round(quantile(day.temperatureMembers, 0.1) ?? 0),
-      temperatureP90: round(quantile(day.temperatureMembers, 0.9) ?? 0),
+      temperatureMedian: round(quantile(day.temperatureMembers, 0.5)),
+      temperatureP10: round(quantile(day.temperatureMembers, 0.1)),
+      temperatureP90: round(quantile(day.temperatureMembers, 0.9)),
+      apparentTemperatureMedian: optionalMedian(day.apparentTemperatureMembers),
+      apparentTemperatureMaxMedian: optionalMedian(day.apparentTemperatureMaxMembers),
+      relativeHumidityMedian: optionalMedian(day.relativeHumidityMembers, 0),
+      dewPointMedian: optionalMedian(day.dewPointMembers),
+      windSpeedMedian: optionalMedian(day.windSpeedMembers),
       precipitationMedian: round(quantile(day.precipitationMembers, 0.5), 2),
       precipitationP10: round(quantile(day.precipitationMembers, 0.1), 2),
       precipitationP90: round(quantile(day.precipitationMembers, 0.9), 2),
@@ -72,27 +81,39 @@ export function buildFusion(models) {
   const daily = dates.flatMap((date) => {
     const active = eligible.flatMap((model) => {
       const day = model.daily.find((candidate) => candidate.date === date)
-      return day?.temperatureMembers.length ? [day] : []
+      return day?.temperatureMembers.some(Number.isFinite) ? [day] : []
     })
     if (!active.length) return []
 
     const temperatures = active.map((day) => day.temperatureMembers)
     const precipitation = active
       .map((day) => day.precipitationMembers)
-      .filter((values) => values.length > 0)
+      .filter((values) => values.some(Number.isFinite))
     const precipitationQuantile = (probability) => (
       round(modelBalancedQuantile(precipitation, probability), 2)
     )
+    const optionalBalancedMedian = (field, precision = 1) => {
+      const value = modelBalancedQuantile(
+        active.map((day) => day[field] ?? []).filter((values) => values.length > 0),
+        0.5,
+      )
+      return value === null ? null : round(value, precision)
+    }
     return [{
       date,
-      temperatureP10: round(modelBalancedQuantile(temperatures, 0.1) ?? 0),
-      temperatureP25: round(modelBalancedQuantile(temperatures, 0.25) ?? 0),
-      temperatureP50: round(modelBalancedQuantile(temperatures, 0.5) ?? 0),
-      temperatureP75: round(modelBalancedQuantile(temperatures, 0.75) ?? 0),
-      temperatureP90: round(modelBalancedQuantile(temperatures, 0.9) ?? 0),
+      temperatureP10: round(modelBalancedQuantile(temperatures, 0.1)),
+      temperatureP25: round(modelBalancedQuantile(temperatures, 0.25)),
+      temperatureP50: round(modelBalancedQuantile(temperatures, 0.5)),
+      temperatureP75: round(modelBalancedQuantile(temperatures, 0.75)),
+      temperatureP90: round(modelBalancedQuantile(temperatures, 0.9)),
       precipitationP10: precipitationQuantile(0.1),
       precipitationP50: precipitationQuantile(0.5),
       precipitationP90: precipitationQuantile(0.9),
+      apparentTemperatureP50: optionalBalancedMedian('apparentTemperatureMembers'),
+      apparentTemperatureMaxP50: optionalBalancedMedian('apparentTemperatureMaxMembers'),
+      relativeHumidityP50: optionalBalancedMedian('relativeHumidityMembers', 0),
+      dewPointP50: optionalBalancedMedian('dewPointMembers'),
+      windSpeedP50: optionalBalancedMedian('windSpeedMembers'),
       rainProbability1mm: precipitation.length ? round(modelBalancedProbability(precipitation, 1) * 100) : null,
       rainProbability10mm: precipitation.length ? round(modelBalancedProbability(precipitation, 10) * 100) : null,
       modelCount: active.length,

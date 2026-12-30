@@ -55,24 +55,24 @@ type forecastResponse struct {
 		WindGusts           *float64 `json:"wind_gusts_10m"`
 	} `json:"current"`
 	Hourly struct {
-		Time                     []string  `json:"time"`
-		Temperature              []float64 `json:"temperature_2m"`
-		PrecipitationProbability []float64 `json:"precipitation_probability"`
-		Precipitation            []float64 `json:"precipitation"`
-		WindSpeed                []float64 `json:"wind_speed_10m"`
-		WindGusts                []float64 `json:"wind_gusts_10m"`
+		Time                     []string   `json:"time"`
+		Temperature              []*float64 `json:"temperature_2m"`
+		PrecipitationProbability []*float64 `json:"precipitation_probability"`
+		Precipitation            []*float64 `json:"precipitation"`
+		WindSpeed                []*float64 `json:"wind_speed_10m"`
+		WindGusts                []*float64 `json:"wind_gusts_10m"`
 	} `json:"hourly"`
 	Daily struct {
-		Time                     []string  `json:"time"`
-		WeatherCode              []int     `json:"weather_code"`
-		TemperatureMax           []float64 `json:"temperature_2m_max"`
-		TemperatureMin           []float64 `json:"temperature_2m_min"`
-		PrecipitationProbability []float64 `json:"precipitation_probability_max"`
-		Precipitation            []float64 `json:"precipitation_sum"`
-		WindSpeedMax             []float64 `json:"wind_speed_10m_max"`
-		WindGustsMax             []float64 `json:"wind_gusts_10m_max"`
-		Sunrise                  []string  `json:"sunrise"`
-		Sunset                   []string  `json:"sunset"`
+		Time                     []string   `json:"time"`
+		WeatherCode              []*int     `json:"weather_code"`
+		TemperatureMax           []*float64 `json:"temperature_2m_max"`
+		TemperatureMin           []*float64 `json:"temperature_2m_min"`
+		PrecipitationProbability []*float64 `json:"precipitation_probability_max"`
+		Precipitation            []*float64 `json:"precipitation_sum"`
+		WindSpeedMax             []*float64 `json:"wind_speed_10m_max"`
+		WindGustsMax             []*float64 `json:"wind_gusts_10m_max"`
+		Sunrise                  []string   `json:"sunrise"`
+		Sunset                   []string   `json:"sunset"`
 	} `json:"daily"`
 }
 
@@ -181,34 +181,31 @@ func (c *Client) fetchModel(ctx context.Context, coordinates weather.Coordinates
 		},
 	}
 	for index, timestamp := range payload.Hourly.Time {
-		if index >= len(payload.Hourly.Temperature) {
-			break
-		}
 		result.Hourly = append(result.Hourly, weather.HourlyPoint{
 			Time:                     timestamp,
-			Temperature:              at(payload.Hourly.Temperature, index),
-			PrecipitationProbability: at(payload.Hourly.PrecipitationProbability, index),
-			Precipitation:            at(payload.Hourly.Precipitation, index),
-			WindSpeed:                at(payload.Hourly.WindSpeed, index),
-			WindGusts:                at(payload.Hourly.WindGusts, index),
+			Temperature:              nullableAt(payload.Hourly.Temperature, index),
+			PrecipitationProbability: nullableAt(payload.Hourly.PrecipitationProbability, index),
+			Precipitation:            nullableAt(payload.Hourly.Precipitation, index),
+			WindSpeed:                nullableAt(payload.Hourly.WindSpeed, index),
+			WindGusts:                nullableAt(payload.Hourly.WindGusts, index),
 		})
 	}
 	for index, date := range payload.Daily.Time {
-		if index >= len(payload.Daily.TemperatureMax) {
-			break
-		}
 		result.Daily = append(result.Daily, weather.DailyPoint{
 			Date:                     date,
-			WeatherCode:              atInt(payload.Daily.WeatherCode, index),
-			TemperatureMax:           at(payload.Daily.TemperatureMax, index),
-			TemperatureMin:           at(payload.Daily.TemperatureMin, index),
-			PrecipitationProbability: at(payload.Daily.PrecipitationProbability, index),
-			Precipitation:            at(payload.Daily.Precipitation, index),
-			WindSpeedMax:             at(payload.Daily.WindSpeedMax, index),
-			WindGustsMax:             at(payload.Daily.WindGustsMax, index),
+			WeatherCode:              nullableCode(payload.Daily.WeatherCode, index),
+			TemperatureMax:           nullableAt(payload.Daily.TemperatureMax, index),
+			TemperatureMin:           nullableAt(payload.Daily.TemperatureMin, index),
+			PrecipitationProbability: nullableAt(payload.Daily.PrecipitationProbability, index),
+			Precipitation:            nullableAt(payload.Daily.Precipitation, index),
+			WindSpeedMax:             nullableAt(payload.Daily.WindSpeedMax, index),
+			WindGustsMax:             nullableAt(payload.Daily.WindGustsMax, index),
 			Sunrise:                  atString(payload.Daily.Sunrise, index),
 			Sunset:                   atString(payload.Daily.Sunset, index),
 		})
+	}
+	if result.Daily[0].Date != current.Time[:10] || result.Daily[0].TemperatureMin == nil || result.Daily[0].TemperatureMax == nil {
+		return weather.ModelForecast{}, "", fmt.Errorf("%s missing current daily range", model.label)
 	}
 	return result, payload.Timezone, nil
 }
@@ -253,20 +250,6 @@ func (c *Client) Search(ctx context.Context, query string) ([]location.Result, e
 		})
 	}
 	return results, nil
-}
-
-func at(values []float64, index int) float64 {
-	if index >= 0 && index < len(values) {
-		return values[index]
-	}
-	return 0
-}
-
-func atInt(values []int, index int) int {
-	if index >= 0 && index < len(values) {
-		return values[index]
-	}
-	return 0
 }
 
 func atString(values []string, index int) string {

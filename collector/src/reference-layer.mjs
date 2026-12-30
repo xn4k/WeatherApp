@@ -1,7 +1,7 @@
 import { FieldValue } from '@google-cloud/firestore'
 import { createHash } from 'node:crypto'
 import { buildClimateCalendar, CLIMATE_METHOD } from './climate.mjs'
-import { loadDwdObservations, stationReferences } from './dwd-observations.mjs'
+import { loadDwdObservations, loadLocalRain, stationReferences } from './dwd-observations.mjs'
 import { completedReferenceDates, loadReferenceDays } from './reference.mjs'
 
 const CLIMATE_REFRESH_MS = 28 * 24 * 60 * 60_000
@@ -64,6 +64,11 @@ export async function prepareReferenceLayer(
   try {
     const bundle = await loadDwdObservations(location, { fetchImpl, includeHistorical })
     const recentDates = completedReferenceDates(location.timezone, now, 3)
+    try {
+      bundle.rainWindows = await loadLocalRain(bundle.station.id, recentDates, location.timezone, fetchImpl)
+    } catch (error) {
+      console.warn('[DWD RWS_10]', bundle.station.id, error.message)
+    }
     const latestObservation = bundle.recent.filter(day => day.date <= recentDates.at(-1) && Number.isFinite(day.temperatureMean)).at(-1) ?? null
     const fresh = recentDates.includes(latestObservation?.date)
     let calendar = []
@@ -86,11 +91,12 @@ export async function prepareReferenceLayer(
       status: fresh ? 'active' : 'fallback',
       station: bundle.station,
       latestObservationDate: latestObservation?.date ?? null,
+      localRain: latestObservation ? bundle.rainWindows?.get(latestObservation.date) ?? null : null,
       latestQualityStatus: latestObservation?.qualityStatus ?? null,
       climateMethod: CLIMATE_METHOD,
       climateHash: hash,
       climateUpdatedAt: includeHistorical ? now.toISOString() : current?.data()?.referenceProfile?.climateUpdatedAt,
-      notice: 'Temperatur und Stationsniederschlag werden bevorzugt gegen DWD-Messungen geprueft; fehlende Tage fallen transparent auf den Analysis-Proxy zurueck.',
+      notice: 'Regenbewertung nur mit vollständigen lokalen DWD-Zehn-Minuten-Reihen. Ersatzwerte bleiben im Referenzarchiv.',
     }
 
     if (database) {
@@ -124,7 +130,13 @@ export async function prepareReferenceLayer(
   }
 }
 
-export async function bestReferences(location, dates, referenceLayer, fetchImpl = fetch) {
+export async function bestReferences(
+  location,
+  dates,
+  referenceLayer,
+  fetchImpl = fetch,
+  warn = console.warn,
+) {
   const station = referenceLayer?.bundle
     ? stationReferences(referenceLayer.bundle, dates)
     : []
@@ -133,13 +145,15 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
     const entry = stationByDate.get(date)
     return !entry || !Number.isFinite(entry.temperatureMean) || !Number.isFinite(entry.precipitationSum)
   })
-  const fallback = needsFallback.length
-    ? await loadReferenceDays(location, needsFallback, fetchImpl).catch(error => {
-      if (!station.length) throw error
-      console.warn('[reference] Proxy nicht verfügbar:', error.message)
-      return []
-    })
-    : []
+  let fallback = []
+  if (needsFallback.length) {
+    try {
+      fallback = await loadReferenceDays(location, needsFallback, fetchImpl)
+    } catch (error) {
+      const label = location.name ?? location.id ?? 'unbekannter Standort'
+      warn?.('[reference] ' + label + ': Analysis-Proxy nicht verfuegbar; unvollstaendige Messtage werden uebersprungen (' + error.message + ').')
+    }
+  }
   const fallbackByDate = new Map(fallback.map((entry) => [entry.date, entry]))
 
   return dates.flatMap((date) => {
@@ -154,7 +168,7 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
     return [{
       ...proxy,
       ...measured,
-      source: temperatureFromStation && precipitationFromStation
+      source: !proxy || (temperatureFromStation && precipitationFromStation)
         ? measured.source
         : `${measured.source}+open-meteo-analysis-proxy`,
       kind: 'station-observation',
@@ -162,7 +176,7 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
       precipitationSum: precipitationSum ?? null,
       variableSources: {
         temperature: temperatureFromStation ? measured.source : proxy?.source,
-        precipitation: precipitationFromStation ? measured.source : proxy?.source ?? null,
+        precipitation: precipitationFromStation ? 'dwd-cdc-rws10' : proxy?.source ?? null,
       },
     }]
   })

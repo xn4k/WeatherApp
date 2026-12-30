@@ -18,22 +18,22 @@ export interface CurrentWeather {
 
 export interface HourlyPoint {
   time: string
-  temperature: number
-  precipitationProbability: number
-  precipitation: number
-  windSpeed: number
-  windGusts: number
+  temperature: number | null
+  precipitationProbability: number | null
+  precipitation: number | null
+  windSpeed: number | null
+  windGusts: number | null
 }
 
 export interface DailyPoint {
   date: string
-  weatherCode: number
-  temperatureMax: number
-  temperatureMin: number
-  precipitationProbability: number
-  precipitation: number
-  windSpeedMax: number
-  windGustsMax: number
+  weatherCode: number | null
+  temperatureMax: number | null
+  temperatureMin: number | null
+  precipitationProbability: number | null
+  precipitation: number | null
+  windSpeedMax: number | null
+  windGustsMax: number | null
   sunrise: string
   sunset: string
 }
@@ -51,7 +51,7 @@ export interface ModelSummary {
   label: string
   todayMax: number
   todayMin: number
-  nextSixHourRain: number
+  nextSixHourRain: number | null
 }
 
 export interface Forecast {
@@ -69,7 +69,7 @@ export interface Forecast {
     todayMin: number
     maxSpread: number
     agreement: 'hoch' | 'mittel' | 'niedrig'
-    rainProbability: number
+    rainProbability: number | null
   }
 }
 

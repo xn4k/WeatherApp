@@ -111,6 +111,14 @@ function weightedProbability(points, threshold) {
     : null
 }
 
+function weightedRank(points, observation) {
+  const valid = points.filter((point) => Number.isFinite(point.value) && point.weight > 0)
+  const total = valid.reduce((sum, point) => sum + point.weight, 0)
+  return total
+    ? valid.filter((point) => point.value <= observation).reduce((sum, point) => sum + point.weight, 0) / total
+    : null
+}
+
 function scoreSystemDay(day, temperaturePoints, precipitationPoints, reference) {
   if (!day || !Number.isFinite(day.temperatureP50) || !Number.isFinite(reference.temperatureMean)) return null
   const probability1mm = Number.isFinite(day.rainProbability1mm)
@@ -126,6 +134,7 @@ function scoreSystemDay(day, temperaturePoints, precipitationPoints, reference) 
     temperatureP90: day.temperatureP90,
     temperatureAbsoluteError: round(Math.abs(day.temperatureP50 - reference.temperatureMean), 3),
     temperatureCRPS: roundedMetric(weightedCRPS(temperaturePoints, reference.temperatureMean), 3),
+    temperatureRankFraction: roundedMetric(weightedRank(temperaturePoints, reference.temperatureMean), 4),
     temperatureIntervalHit: Number.isFinite(day.temperatureP10) && Number.isFinite(day.temperatureP90)
       && day.temperatureP10 <= day.temperatureP50 && day.temperatureP50 <= day.temperatureP90
       ? reference.temperatureMean >= day.temperatureP10 && reference.temperatureMean <= day.temperatureP90
@@ -195,6 +204,7 @@ export function scoreForecastRun(run, models, reference, timezone) {
       source: reference.source,
       kind: reference.kind,
       stationId: reference.station?.id ?? null,
+      rainWindow: reference.rainWindow ?? null,
       variableSources: reference.variableSources ?? { temperature: reference.source, precipitation: reference.source },
       temperatureMean: reference.temperatureMean,
       precipitationSum: reference.precipitationSum,

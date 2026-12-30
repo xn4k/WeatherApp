@@ -75,7 +75,7 @@ func TestFuseEnsemblesBalancesModelsRatherThanMembers(t *testing.T) {
 	if first.TemperatureP75 != 100 {
 		t.Fatalf("temperature P75 = %v, want 100; a member-pooled result would be 0", first.TemperatureP75)
 	}
-	if first.RainProbability1mm != 50 || first.RainProbability10mm != 50 {
+	if *first.RainProbability1mm != 50 || *first.RainProbability10mm != 50 {
 		t.Fatalf("rain probabilities = %v/%v, want 50/50", first.RainProbability1mm, first.RainProbability10mm)
 	}
 

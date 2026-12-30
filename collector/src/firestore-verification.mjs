@@ -4,6 +4,7 @@ import { completedReferenceDates } from './reference.mjs'
 import { bestReferences } from './reference-layer.mjs'
 import { calendarLeadDays, scoreForecastRun, VERIFICATION_METHOD } from './verification.mjs'
 import { SKILL_ALGORITHM_VERSION } from './skill-fusion.mjs'
+import { enrichReferencesWithRadolan } from './radolan.mjs'
 
 const RECENT_RUN_LIMIT = 160
 const SCORE_WINDOW_LIMIT = 3000
@@ -39,7 +40,10 @@ export async function loadCalibration(database, locationId) {
 // Keep proxy data in references only. Re-evaluate late or corrected observations.
 export function measuredReference(reference) {
   if ((reference.variableSources?.temperature ?? reference.source) !== 'dwd-cdc') return null
-  const measuredRain = (reference.variableSources?.precipitation ?? reference.source) === 'dwd-cdc'
+  const window = reference.rainWindow
+  const measuredRain = reference.variableSources?.precipitation === 'dwd-cdc-rws10'
+    && window?.expected > 0 && window.count === window.expected && Number.isFinite(window.sum)
+    && reference.precipitationSum === window.sum
   return { ...reference, precipitationSum: measuredRain ? reference.precipitationSum : null }
 }
 
@@ -61,6 +65,7 @@ async function currentScorePaths(database, candidates) {
 }
 
 async function scoreDueForecasts(database, location, references) {
+  if (!references.length) return 0
   const locationRef = database.collection('publicWeather').doc(location.id)
   const runsSnapshot = await locationRef.collection('runs')
     .orderBy('capturedAt', 'desc')
@@ -136,12 +141,27 @@ export async function updateVerification(
 ) {
   const dates = completedReferenceDates(location.timezone, now, backfillDays)
   const references = await bestReferences(location, dates, referenceLayer, fetchImpl)
+  const radolanStatus = await enrichReferencesWithRadolan(location, references, fetchImpl)
   const locationRef = database.collection('publicWeather').doc(location.id)
+  await locationRef.set({ radolanStatus }, { merge: true })
   await commitSets(database, references.map((reference) => ({
     reference: locationRef.collection('references').doc(reference.date),
     data: { ...reference, storedAt: FieldValue.serverTimestamp() },
   })))
   const newScores = await scoreDueForecasts(database, location, references.map(measuredReference).filter(Boolean))
+  if (!newScores) {
+    const current = await locationRef.collection('calibration').doc('current').get()
+    if (current.data()?.method === CALIBRATION_VERSION) return {
+      referenceDays: references.length,
+      newScores: 0,
+      calibrationStatus: current.data().status,
+      distinctDays: current.data().distinctDays,
+      minimumDays: current.data().minimumDays,
+      activeBuckets: current.data().activeBuckets,
+      radolanStatus,
+      aggregation: 'unchanged',
+    }
+  }
   const profile = await aggregateStoredScores(database, locationRef, now, location)
   return {
     referenceDays: references.length,
@@ -150,5 +170,6 @@ export async function updateVerification(
     distinctDays: profile.distinctDays,
     minimumDays: profile.minimumDays,
     activeBuckets: profile.activeBuckets,
+    radolanStatus,
   }
 }
