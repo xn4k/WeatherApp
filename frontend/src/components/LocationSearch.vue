@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { searchLocations } from '../api/weather'
 import type { LocationResult } from '../types/weather'
 
@@ -15,12 +15,34 @@ const error = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 
-function onInput() {
+const input = ref<HTMLInputElement>()
+function shortcut(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    input.value?.focus()
+  }
+}
+function close() {
   clearTimeout(timer)
+  controller?.abort()
+  loading.value = false
+  open.value = false
+}
+onMounted(() => window.addEventListener('keydown', shortcut))
+onBeforeUnmount(() => {
+  close()
+  window.removeEventListener('keydown', shortcut)
+})
+function dismiss() {
+  results.value = []
+  close()
+  input.value?.focus()
+}
+function onInput() {
+  close()
+  results.value = []
   error.value = ''
   if (query.value.trim().length < 2) {
-    results.value = []
-    open.value = false
     return
   }
   timer = setTimeout(runSearch, 250)
@@ -28,24 +50,28 @@ function onInput() {
 
 async function runSearch() {
   controller?.abort()
-  controller = new AbortController()
+  const current = new AbortController()
+  controller = current
   loading.value = true
   try {
-    results.value = await searchLocations(query.value.trim(), controller.signal)
+    const matches = await searchLocations(query.value.trim(), current.signal)
+    if (current.signal.aborted) return
+    results.value = matches
     open.value = true
   } catch (reason) {
-    if ((reason as Error).name !== 'AbortError') {
+    if (!current.signal.aborted) {
       error.value = (reason as Error).message
       open.value = true
     }
   } finally {
-    loading.value = false
+    if (!current.signal.aborted) loading.value = false
   }
 }
 
 function select(location: LocationResult) {
   query.value = ''
-  open.value = false
+  results.value = []
+  close()
   emit('select', location)
 }
 
@@ -55,7 +81,7 @@ function locationDetail(location: LocationResult) {
 </script>
 
 <template>
-  <div class="location-search">
+  <div class="location-search" @keydown.esc="dismiss">
     <label class="search-shell">
       <span class="search-symbol" aria-hidden="true"></span>
       <span class="sr-only">Ort suchen</span>
@@ -66,10 +92,11 @@ function locationDetail(location: LocationResult) {
         autocomplete="off"
         @input="onInput"
         @focus="results.length && (open = true)"
-        @keydown.escape="open = false"
+        ref="input"
+        :aria-expanded="open"
       />
       <span v-if="loading" class="search-loader" aria-label="Suche läuft"></span>
-      <kbd v-else>⌘ K</kbd>
+      <kbd v-else aria-hidden="true">Ctrl K</kbd>
     </label>
 
     <div v-if="open" class="search-results">

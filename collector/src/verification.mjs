@@ -2,6 +2,8 @@ import { leadBucket } from './calibration.mjs'
 import { modelBalancedProbability, quantile, round } from './fusion.mjs'
 import { evidenceDistribution, weightedCRPS } from './evidence-engine.mjs'
 
+export const VERIFICATION_METHOD = 'forecast-verification-v2.0.0'
+
 function paired(forecasts, observations) {
   const count = Math.min(forecasts.length, observations.length)
   return Array.from({ length: count }, (_, index) => ({
@@ -58,6 +60,9 @@ function localISODate(value, timezone) {
 }
 
 export function calendarLeadDays(capturedAt, validDate, timezone) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validDate) || !Number.isFinite(Date.parse(validDate)) ||
+      !new Date(validDate).toISOString().startsWith(validDate)) return NaN
+  if (!Number.isFinite(Date.parse(capturedAt)) || !/(Z|[+-]\d\d:\d\d)$/.test(capturedAt)) return NaN
   const issuedDate = localISODate(new Date(capturedAt), timezone)
   const issued = Date.parse(`${issuedDate}T12:00:00Z`)
   const valid = Date.parse(`${validDate}T12:00:00Z`)
@@ -121,7 +126,10 @@ function scoreSystemDay(day, temperaturePoints, precipitationPoints, reference) 
     temperatureP90: day.temperatureP90,
     temperatureAbsoluteError: round(Math.abs(day.temperatureP50 - reference.temperatureMean), 3),
     temperatureCRPS: roundedMetric(weightedCRPS(temperaturePoints, reference.temperatureMean), 3),
-    temperatureIntervalHit: reference.temperatureMean >= day.temperatureP10 && reference.temperatureMean <= day.temperatureP90,
+    temperatureIntervalHit: Number.isFinite(day.temperatureP10) && Number.isFinite(day.temperatureP90)
+      && day.temperatureP10 <= day.temperatureP50 && day.temperatureP50 <= day.temperatureP90
+      ? reference.temperatureMean >= day.temperatureP10 && reference.temperatureMean <= day.temperatureP90
+      : null,
     precipitationP50: day.precipitationP50 ?? null,
     precipitationAbsoluteError: hasPrecipitationReference && Number.isFinite(day.precipitationP50)
       ? round(Math.abs(day.precipitationP50 - reference.precipitationSum), 3)
@@ -144,7 +152,7 @@ function scorePointChallenger(day, reference) {
     temperatureMean: day.temperatureMean,
     temperatureAbsoluteError: round(Math.abs(day.temperatureMean - reference.temperatureMean), 3),
     precipitationSum: day.precipitationSum,
-    precipitationAbsoluteError: Number.isFinite(day.precipitationSum)
+    precipitationAbsoluteError: Number.isFinite(reference.precipitationSum) && Number.isFinite(day.precipitationSum)
       ? round(Math.abs(day.precipitationSum - reference.precipitationSum), 3)
       : null,
   }
@@ -152,6 +160,7 @@ function scorePointChallenger(day, reference) {
 
 export function scoreForecastRun(run, models, reference, timezone) {
   const leadDays = calendarLeadDays(run.capturedAt, reference.date, timezone)
+  if (!Number.isInteger(leadDays) || leadDays < 1 || leadDays > 30) return null
   const bucket = leadBucket(leadDays)
   const modelScores = Object.fromEntries(models.filter((model) => model.includeInFusion !== false).flatMap((model) => {
     const day = model.daily?.find((candidate) => candidate.date === reference.date)
@@ -171,12 +180,12 @@ export function scoreForecastRun(run, models, reference, timezone) {
   const shadowPrecipitation = evidenceDistribution(models, reference.date, bucket, shadowProfile, 'precipitation').points
   const systemScores = {
     baseline: scoreSystemDay(baselineDay, baselineTemperature, baselinePrecipitation, reference),
-    shadow: scoreSystemDay(shadowDay, shadowTemperature, shadowPrecipitation, reference),
+    shadow: shadowProfile ? scoreSystemDay(shadowDay, shadowTemperature, shadowPrecipitation, reference) : null,
     mosmix: scorePointChallenger(mosmixDay, reference),
   }
 
   return {
-    method: 'forecast-verification-v1.0.0',
+    method: VERIFICATION_METHOD,
     forecastRunId: run.id,
     capturedAt: run.capturedAt,
     validDate: reference.date,
@@ -185,6 +194,8 @@ export function scoreForecastRun(run, models, reference, timezone) {
     reference: {
       source: reference.source,
       kind: reference.kind,
+      stationId: reference.station?.id ?? null,
+      variableSources: reference.variableSources ?? { temperature: reference.source, precipitation: reference.source },
       temperatureMean: reference.temperatureMean,
       precipitationSum: reference.precipitationSum,
     },

@@ -6,6 +6,7 @@ function finiteValues(values) {
 }
 
 export function round(value, precision = 1) {
+  if (!Number.isFinite(value)) return null
   const factor = 10 ** precision
   return Math.round((value + Number.EPSILON) * factor) / factor
 }
@@ -58,9 +59,9 @@ export function summarizeModel(model) {
       temperatureMedian: round(quantile(day.temperatureMembers, 0.5) ?? 0),
       temperatureP10: round(quantile(day.temperatureMembers, 0.1) ?? 0),
       temperatureP90: round(quantile(day.temperatureMembers, 0.9) ?? 0),
-      precipitationMedian: round(quantile(day.precipitationMembers, 0.5) ?? 0, 2),
-      precipitationP10: round(quantile(day.precipitationMembers, 0.1) ?? 0, 2),
-      precipitationP90: round(quantile(day.precipitationMembers, 0.9) ?? 0, 2),
+      precipitationMedian: round(quantile(day.precipitationMembers, 0.5), 2),
+      precipitationP10: round(quantile(day.precipitationMembers, 0.1), 2),
+      precipitationP90: round(quantile(day.precipitationMembers, 0.9), 2),
     })),
   }
 }
@@ -80,7 +81,7 @@ export function buildFusion(models) {
       .map((day) => day.precipitationMembers)
       .filter((values) => values.length > 0)
     const precipitationQuantile = (probability) => (
-      round(modelBalancedQuantile(precipitation, probability) ?? 0, 2)
+      round(modelBalancedQuantile(precipitation, probability), 2)
     )
     return [{
       date,
@@ -92,8 +93,8 @@ export function buildFusion(models) {
       precipitationP10: precipitationQuantile(0.1),
       precipitationP50: precipitationQuantile(0.5),
       precipitationP90: precipitationQuantile(0.9),
-      rainProbability1mm: round((modelBalancedProbability(precipitation, 1) ?? 0) * 100),
-      rainProbability10mm: round((modelBalancedProbability(precipitation, 10) ?? 0) * 100),
+      rainProbability1mm: precipitation.length ? round(modelBalancedProbability(precipitation, 1) * 100) : null,
+      rainProbability10mm: precipitation.length ? round(modelBalancedProbability(precipitation, 10) * 100) : null,
       modelCount: active.length,
       memberCount: active.reduce((sum, day) => sum + day.temperatureMembers.length, 0),
     }]

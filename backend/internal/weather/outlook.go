@@ -135,7 +135,7 @@ func (s *OutlookService) Get(ctx context.Context, coordinates Coordinates, view 
 		result.Notice = "Das Band zeigt P10 bis P90 der Ensembleläufe. Es ist ein Wahrscheinlichkeitsraum, keine garantierte Tagesprognose."
 	}
 	if err != nil {
-		if ok {
+		if ok && s.now().Before(cached.expiresAt.Add(7*time.Hour+30*time.Minute)) {
 			cached.value.Source = "stale"
 			return cached.value, nil
 		}

@@ -33,13 +33,14 @@ func (s *Service) Get(ctx context.Context, location string, coordinates Coordina
 	s.mu.RLock()
 	cached, ok := s.cache[coordinates]
 	s.mu.RUnlock()
+	cached.forecast.Location = location
 	if ok && s.now().Before(cached.expiresAt) {
 		return cached.forecast, nil
 	}
 
 	models, timezone, err := s.provider.Forecast(ctx, coordinates)
 	if err != nil {
-		if ok {
+		if ok && s.now().Before(cached.expiresAt.Add(50*time.Minute)) {
 			cached.forecast.Stale = true
 			return cached.forecast, nil
 		}
@@ -74,8 +75,14 @@ func summaries(models []ModelForecast) []ModelSummary {
 			continue
 		}
 		var rain []float64
-		for i := 0; i < len(model.Hourly) && i < 6; i++ {
-			rain = append(rain, model.Hourly[i].PrecipitationProbability)
+		for _, point := range model.Hourly {
+			if len(point.Time) < 13 || len(model.Current.Time) < 13 || point.Time[:13] < model.Current.Time[:13] {
+				continue
+			}
+			rain = append(rain, point.PrecipitationProbability)
+			if len(rain) == 6 {
+				break
+			}
 		}
 		result = append(result, ModelSummary{
 			ID: model.ID, Label: model.Label,

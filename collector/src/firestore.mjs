@@ -48,15 +48,16 @@ export async function publishSnapshot(database, snapshot) {
     schemaVersion: snapshot.schemaVersion,
     id: snapshot.location.id,
     name: snapshot.location.name,
-    region: snapshot.location.region,
-    country: snapshot.location.country,
+    region: snapshot.location.region ?? null,
+    country: snapshot.location.country ?? null,
     latitude: snapshot.location.latitude,
     longitude: snapshot.location.longitude,
     timezone: snapshot.location.timezone,
     latestRunId: snapshot.runId,
     latestOutlook: outlook,
     updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true })
+  }, { mergeFields: ['schemaVersion', 'id', 'name', 'region', 'country', 'latitude', 'longitude',
+    'timezone', 'latestRunId', 'latestOutlook', 'updatedAt'] })
 
   batch.set(runRef, {
     schemaVersion: snapshot.schemaVersion,

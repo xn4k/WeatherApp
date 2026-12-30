@@ -16,7 +16,7 @@ const bucketLabels: Record<string, string> = {
     <div class="calibration-lead">
       <span>ISOBAR // Skill Engine</span>
       <strong>{{ calibration.status === 'active' ? 'Skill-Gewichte aktiv' : 'Lernphase aktiv' }}</strong>
-      <small>{{ calibration.referenceKind === 'dwd-station'
+      <small>{{ !calibration.distinctDays ? 'Noch keine verifizierten Tage' : calibration.referenceKind === 'dwd-station'
         ? 'DWD Stationsmessung · bevorzugte Referenz'
         : 'Referenzanalyse · transparenter Proxy' }}</small>
     </div>

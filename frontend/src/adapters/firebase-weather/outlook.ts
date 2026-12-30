@@ -11,7 +11,7 @@ function isOutlook(value: unknown): value is Outlook {
   const candidate = value as Partial<Outlook>
   return candidate.mode === 'ensemble' &&
     typeof candidate.refreshedAt === 'string' &&
-    Array.isArray(candidate.fusion?.daily)
+    Array.isArray(candidate.fusion?.daily) && candidate.fusion.daily.length > 0
 }
 
 export interface PublishedOutlook {
@@ -35,6 +35,7 @@ export async function getPublishedOutlook(
   const outlook = published?.latestOutlook
   if (!isOutlook(outlook)) return null
   const age = Date.now() - Date.parse(outlook.refreshedAt)
+  if (!Number.isFinite(age) || age < 0 || age > 24 * 3600000) return null
   return {
     outlook: {
       ...outlook,

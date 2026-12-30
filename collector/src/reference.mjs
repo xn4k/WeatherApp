@@ -15,8 +15,9 @@ function localISODate(value, timezone) {
 }
 
 export function completedReferenceDates(timezone, now = new Date(), days = 7) {
+  const today = Date.parse(localISODate(now, timezone))
   return Array.from({ length: days }, (_, index) => (
-    localISODate(new Date(now.getTime() - (index + 1) * 86_400_000), timezone)
+    new Date(today - (index + 1) * 86_400_000).toISOString().slice(0, 10)
   )).reverse()
 }
 

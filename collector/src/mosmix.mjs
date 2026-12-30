@@ -17,15 +17,6 @@ function values(value) {
   })
 }
 
-function localDate(value, timezone) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(value))
-}
-
 function average(entries) {
   const finite = entries.filter(Number.isFinite)
   return finite.length ? finite.reduce((sum, value) => sum + value, 0) / finite.length : null
@@ -47,6 +38,7 @@ export function parseMosmixKml(xml, station, timezone) {
   const definition = document?.ExtendedData?.ProductDefinition
   const placemark = array(document?.Placemark)[0]
   if (!definition || !placemark) throw new Error('MOSMIX-KML hat kein erwartetes Produktformat.')
+  if (placemark.name && String(placemark.name).trim() !== station.id) throw new Error('Falsche MOSMIX-Station.')
   const timeSteps = array(definition.ForecastTimeSteps?.TimeStep).map(String)
   const forecasts = Object.fromEntries(array(placemark.ExtendedData?.Forecast).map((forecast) => [
     forecast['@_elementName'],
@@ -57,24 +49,42 @@ export function parseMosmixKml(xml, station, timezone) {
   if (!timeSteps.length || !temperatures.length) throw new Error('MOSMIX liefert keine Temperatur-Zeitreihe.')
 
   const grouped = new Map()
+  const hours = new Set()
+  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone })
+  function group(time) {
+    const date = formatter.format(time)
+    if (!grouped.has(date)) grouped.set(date, { date, time, temperatures: [], precipitation: [] })
+    return grouped.get(date)
+  }
   timeSteps.forEach((time, index) => {
-    const date = localDate(time, timezone)
-    const day = grouped.get(date) ?? { date, temperatures: [], precipitation: [] }
+    const timestamp = Date.parse(time)
+    if (!Number.isFinite(timestamp) || timestamp % 3600000 || hours.has(timestamp)) {
+      throw new Error('Ungültiger oder doppelter MOSMIX-Zeitpunkt.')
+    }
+    hours.add(timestamp)
     const kelvin = temperatures[index]
-    if (Number.isFinite(kelvin)) day.temperatures.push(kelvin - 273.15)
+    if (Number.isFinite(kelvin) && kelvin > 0) group(timestamp).temperatures.push(kelvin - 273.15)
+    // RR1c describes the preceding hour, including the hour ending at midnight.
     const rain = precipitation[index]
-    if (Number.isFinite(rain) && rain >= 0) day.precipitation.push(rain)
-    grouped.set(date, day)
+    if (Number.isFinite(rain) && rain >= 0) group(timestamp - 3600000).precipitation.push(rain)
   })
 
   const daily = [...grouped.values()].flatMap((day) => {
     if (!day.temperatures.length) return []
+    let expected = 1
+    for (const step of [-3600000, 3600000]) {
+      for (let t = day.time + step; formatter.format(t) === day.date; t += step) expected++
+    }
+    const complete = day.temperatures.length === expected
     return [{
       date: day.date,
-      temperatureMean: rounded(average(day.temperatures)),
-      temperatureMin: rounded(Math.min(...day.temperatures)),
-      temperatureMax: rounded(Math.max(...day.temperatures)),
-      precipitationSum: rounded(day.precipitation.reduce((sum, value) => sum + value, 0)),
+      temperatureHours: day.temperatures.length,
+      expectedHours: expected,
+      temperatureMean: complete ? rounded(average(day.temperatures)) : null,
+      temperatureMin: complete ? rounded(Math.min(...day.temperatures)) : null,
+      temperatureMax: complete ? rounded(Math.max(...day.temperatures)) : null,
+      precipitationSum: day.precipitation.length === expected
+        ? rounded(day.precipitation.reduce((sum, value) => sum + value, 0)) : null,
     }]
   })
   const referencedModels = array(definition.ReferencedModel?.Model).map((model) => model['@_name']).filter(Boolean)
@@ -107,11 +117,14 @@ export async function loadMosmix(location, fetchImpl = fetch) {
   if (!entry) throw new Error('MOSMIX-KMZ enthaelt keine KML-Datei.')
   // The product declares ISO-8859-1. Decode explicitly so station metadata is not corrupted.
   const xml = new TextDecoder('windows-1252').decode(entry[1])
-  return parseMosmixKml(xml, {
+  const result = parseMosmixKml(xml, {
     id: String(stationId),
     name: location.mosmixStationName ?? `MOSMIX ${stationId}`,
     attribution: 'Deutscher Wetterdienst (DWD), MOSMIX',
     license: 'CC BY 4.0',
     datasetUrl: url,
   }, location.timezone)
+  const age = Date.now() - Date.parse(result.issuedAt)
+  if (!Number.isFinite(age) || age < 0 || age > 12 * 3600000) throw new Error('MOSMIX-Ausgabe veraltet oder ungültig.')
+  return result
 }

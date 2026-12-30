@@ -1,7 +1,7 @@
 import { round } from './fusion.mjs'
 import { aggregateEvidence } from './evidence-engine.mjs'
 
-export const CALIBRATION_VERSION = 'skill-calibration-v1.0.0'
+export const CALIBRATION_VERSION = 'skill-calibration-v2.0.0'
 export const MINIMUM_VERIFICATION_DAYS = 14
 
 export function leadBucket(leadDays) {
@@ -36,9 +36,30 @@ function roundedOrNull(value, precision) {
 }
 
 function metricWeights(modelMetrics, metric, options) {
-  const eligible = Object.entries(modelMetrics).filter(([, value]) => (
-    value.distinctDays >= options.minimumDays && Number.isFinite(value[metric])
-  ))
+  // Compare only runs available for every eligible model, weighting each target date equally.
+  const key = metric === 'temperatureLoss' ? 'temperature' : 'precipitation'
+  const candidates = Object.keys(modelMetrics).filter(id => modelMetrics[id].distinctDays >= options.minimumDays)
+  const paired = new Map(candidates.map(id => [id, new Map()]))
+  for (const document of options.documents) {
+    const losses = candidates.map(id => {
+      const score = document.modelScores[id]
+      if (!score) return null
+      const values = key === 'temperature' ? [score.temperatureAbsoluteError, score.temperatureCRPS] : [score.brier1mm, score.brier10mm]
+      return values.every(Number.isFinite) ? average(values) : null
+    })
+    if (!losses.every(Number.isFinite)) continue
+    candidates.forEach((id, i) => {
+      const days = paired.get(id)
+      if (!days.has(document.validDate)) days.set(document.validDate, [])
+      days.get(document.validDate).push(losses[i])
+    })
+  }
+  const eligible = candidates.flatMap(id => {
+    const days = paired.get(id)
+    modelMetrics[id][key + 'PairedDays'] = days.size
+    return days.size >= options.minimumDays
+      ? [[id, { distinctDays: days.size, [metric]: average([...days.values()].map(average)) }]] : []
+  })
   const baseline = median(eligible.map(([, value]) => value[metric]))
   const weights = Object.fromEntries(Object.keys(modelMetrics).map((modelId) => [modelId, 1]))
   if (eligible.length < 2 || !Number.isFinite(baseline)) return { active: false, weights }
@@ -114,6 +135,7 @@ export function aggregateSkill(scoreDocuments, configuration = {}) {
 
   const weightsByBucket = {}
   for (const [bucket, metrics] of Object.entries(metricsByBucket)) {
+    options.documents = scoreDocuments.filter(document => document.leadBucket === bucket)
     const temperature = metricWeights(metrics, 'temperatureLoss', options)
     const precipitation = metricWeights(metrics, 'precipitationLoss', options)
     weightsByBucket[bucket] = {

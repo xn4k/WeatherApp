@@ -1,4 +1,5 @@
 export interface CalibrationModelMetrics {
+  temperaturePairedDays?: number
   distinctDays: number
   samples: number
   temperatureMae: number | null
@@ -55,9 +56,9 @@ export interface EvidenceDay {
   temperatureP10: number
   temperatureP50: number
   temperatureP90: number
-  precipitationP50: number
-  rainProbability1mm: number
-  rainProbability10mm: number
+  precipitationP50: number | null
+  rainProbability1mm: number | null
+  rainProbability10mm: number | null
   conformalExpansion: number
   modelParameters: Array<{
     modelId: string
@@ -103,9 +104,9 @@ export interface MosmixChallenger {
   horizonDays: number
   daily: Array<{
     date: string
-    temperatureMean: number
-    temperatureMin: number
-    temperatureMax: number
+    temperatureMean: number | null
+    temperatureMin: number | null
+    temperatureMax: number | null
     precipitationSum: number | null
   }>
   notice: string

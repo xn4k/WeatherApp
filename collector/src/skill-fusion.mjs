@@ -1,7 +1,7 @@
 import { leadBucket } from './calibration.mjs'
 import { round } from './fusion.mjs'
 
-export const SKILL_ALGORITHM_VERSION = 'fusion-v1.1.0'
+export const SKILL_ALGORITHM_VERSION = 'fusion-v1.2.0'
 
 function finiteValues(values) {
   return values.filter(Number.isFinite)
@@ -51,18 +51,20 @@ function bucketWeights(profile, bucket, metric) {
   return configured?.active ? configured[metric] ?? {} : {}
 }
 
-export function buildSkillFusion(models, profile = null) {
+export function buildSkillFusion(models, profile = null, issuedDate = null) {
   const eligible = models.filter((model) => model.includeInFusion)
   const dates = [...new Set(eligible.flatMap((model) => model.daily.map((day) => day.date)))].sort()
   let usesSkillWeights = false
-  const daily = dates.flatMap((date, index) => {
+  const daily = dates.flatMap((date) => {
     const active = eligible.flatMap((model) => {
       const day = model.daily.find((candidate) => candidate.date === date)
       return day?.temperatureMembers.length ? [{ model, day }] : []
     })
     if (!active.length) return []
 
-    const bucket = leadBucket(index)
+    const lead = (Date.parse(date) - Date.parse(issuedDate ?? dates[0])) / 86_400_000
+    if (!Number.isInteger(lead) || lead < 0 || lead > 30) return []
+    const bucket = leadBucket(lead)
     const temperatureWeights = bucketWeights(profile, bucket, 'temperature')
     const precipitationWeights = bucketWeights(profile, bucket, 'precipitation')
     if (Object.keys(temperatureWeights).length || Object.keys(precipitationWeights).length) {
@@ -73,17 +75,18 @@ export function buildSkillFusion(models, profile = null) {
       values: day.temperatureMembers,
     }))
     const precipitation = active
-      .filter(({ day }) => day.precipitationMembers.length > 0)
+      .filter(({ day }) => day.precipitationMembers.some(Number.isFinite))
       .map(({ model, day }) => ({ modelId: model.id, values: day.precipitationMembers }))
     const temperatureQuantile = (probability) => round(
       skillWeightedQuantile(temperatures, probability, temperatureWeights) ?? 0,
     )
     const precipitationQuantile = (probability) => round(
-      skillWeightedQuantile(precipitation, probability, precipitationWeights) ?? 0,
+      skillWeightedQuantile(precipitation, probability, precipitationWeights),
       2,
     )
     return [{
       date,
+      leadBucket: bucket,
       temperatureP10: temperatureQuantile(0.1),
       temperatureP25: temperatureQuantile(0.25),
       temperatureP50: temperatureQuantile(0.5),
@@ -92,12 +95,8 @@ export function buildSkillFusion(models, profile = null) {
       precipitationP10: precipitationQuantile(0.1),
       precipitationP50: precipitationQuantile(0.5),
       precipitationP90: precipitationQuantile(0.9),
-      rainProbability1mm: round(
-        (skillWeightedProbability(precipitation, 1, precipitationWeights) ?? 0) * 100,
-      ),
-      rainProbability10mm: round(
-        (skillWeightedProbability(precipitation, 10, precipitationWeights) ?? 0) * 100,
-      ),
+      rainProbability1mm: precipitation.length ? round(skillWeightedProbability(precipitation, 1, precipitationWeights) * 100) : null,
+      rainProbability10mm: precipitation.length ? round(skillWeightedProbability(precipitation, 10, precipitationWeights) * 100) : null,
       modelCount: active.length,
       memberCount: active.reduce((sum, entry) => sum + entry.day.temperatureMembers.length, 0),
     }]

@@ -113,14 +113,17 @@ export async function collectOpenMeteo(location, fetchImpl = fetch, calibration 
   const fusionModels = models.filter((model) => model.includeInFusion)
   if (fusionModels.length < 2) throw new Error('Zu wenige Ensemblemodelle für eine belastbare Fusion.')
 
-  const fusion = buildSkillFusion(models, calibration)
-  const evidence = buildShadowEvidence(models, fusion, calibration)
   let mosmix = null
   try {
     mosmix = await loadMosmix(location, fetchImpl)
   } catch (error) {
     warnings.push(`DWD MOSMIX nicht verfuegbar: ${error.message}`)
   }
+  const now = new Date()
+  const issuedDate = new Intl.DateTimeFormat('en-CA', { timeZone: location.timezone }).format(now)
+  const fusion = buildSkillFusion(models, calibration, issuedDate)
+  if (!fusion.daily.length) throw new Error('Kein aktueller Fusionstag verfügbar.')
+  const evidence = buildShadowEvidence(models, fusion, calibration)
   return {
     models,
     outlook: {
@@ -133,7 +136,7 @@ export async function collectOpenMeteo(location, fetchImpl = fetch, calibration 
       calibration: calibration ? publicCalibration(calibration) : null,
       notice: 'P10 bis P90 markieren den modellierten Wahrscheinlichkeitsraum. Mit wachsendem Horizont sinken Modellzahl und räumliche Präzision.',
       warnings,
-      refreshedAt: new Date().toISOString(),
+      refreshedAt: now.toISOString(),
       source: 'firebase',
     },
   }

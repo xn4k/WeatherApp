@@ -169,7 +169,7 @@ Für zentral überwachte Orte ergänzt der GitHub-Actions-Collector die Rohfusio
 - einen historischen Klimakalender für jeden Monatstag;
 - lokale Bias- und Fehlerabhängigkeitsparameter im Shadow-Modus;
 - einen erklärbaren Fragility Index;
-- ein gepaartes Out-of-Sample-Gate mit mindestens 30 unabhängigen Zukunftstagen.
+- ein gepaartes Out-of-Sample-Gate mit mindestens 30 verschiedenen Zukunftstagen.
 
 Der Shadow-Challenger verändert die Live-Prognose nicht. Auch ein positives Gate löst keine automatische Promotion aus. Methodik und Grenzen stehen in der [Evidence-Engine-Dokumentation](docs/EVIDENCE_ENGINE.md).
 
@@ -550,11 +550,13 @@ So vermeiden wir leere Repository-Schichten und unnötige Tabellen.
 
 ### Wissenschaftliche Roadmap
 
+Der [Prüfbericht](docs/QUALITAET.md) beschreibt den Stand der Verifikation v2, die lokalen Tests und die Grenzen der aktuellen Datenbasis. Nur vor Tagesbeginn archivierte Prognosen und gemessene Referenzwerte zählen für die Gewichte. Mit dem Versionswechsel beginnt die Lernphase neu.
+
 Die serverlose Forschungsstufe speichert versionierte Prognose-Snapshots und Run-to-run-Verschiebungen in Firestore. Nach Tagesende bevorzugt der Collector DWD-Stationsmessungen und nutzt nur bei Datenlücken den klar markierten Analysis-Proxy. Er berechnet MAE, CRPS und Brier Scores getrennt nach Vorhersagehorizont.
 
 Ab 14 verschiedenen Verifikationstagen dürfen konservativ geschrumpfte, begrenzte Skill-Gewichte aktiv werden. Ein separater Evidence-Shadow untersucht lokalen Temperatur-Bias, Fehlerabhängigkeit und Intervall-Coverage, verändert den Live-Champion aber nicht.
 
-Das Out-of-Sample-Gate benötigt mindestens 30 unabhängige Zukunftstage und eine positive untere 95-%-Grenze der gepaarten CRPS-Verbesserung. Bis diese reale Zeit verstrichen ist, bleibt die Baseline aktiv. Offen sind unter anderem RADOLAN, vollständige Regenkalibrierung, saisonale Auswertung und Drift-Erkennung. Details stehen in der [Evidence-Engine-Dokumentation](docs/EVIDENCE_ENGINE.md).
+Das Out-of-Sample-Gate benötigt mindestens 30 verschiedene Zukunftstage und eine positive untere geschätzte 95-%-Grenze der gepaarten CRPS-Verbesserung. Die Freigabe bleibt manuell. Offen sind unter anderem RADOLAN, vollständige Regenkalibrierung, saisonale Auswertung und Drift-Erkennung. Details stehen in der [Evidence-Engine-Dokumentation](docs/EVIDENCE_ENGINE.md).
 
 ## Firebase Spark: Möglichkeiten und Grenzen
 

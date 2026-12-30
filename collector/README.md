@@ -55,10 +55,10 @@ Pro Standort entstehen ein aktuelles Standortdokument, ein Laufdokument und ein 
 
 Nach jedem erfolgreichen Snapshot verarbeitet der Collector bis zu drei bereits
 abgeschlossene Kalendertage. Die Open-Meteo Historical Forecast API dient dabei
-als ausdrücklich markierter `analysis-proxy`, nicht als Stationsmessung.
+als ausdrücklich markierter `analysis-proxy` im Referenzarchiv. Nur DWD-Messungen zählen für die Verifikation v2.
 
 Score-Dokumente sind über `runId + validDate` idempotent. Aggregiert werden
-maximal 3.000 aktuelle Dokumente, getrennt nach den Horizonten Tag 0–3, 4–7,
+maximal 3.000 aktuelle Dokumente, getrennt nach den Horizonten Tag 1–3, 4–7,
 8–15 und 16–30. Skill-Gewichte werden erst ab 14 verschiedenen
 Verifikationstagen aktiviert, mit einer 30-Tage-Prior zur Gleichgewichtung hin
 geschrumpft und auf 0,5 bis 2,0 begrenzt.

@@ -1,8 +1,9 @@
 import { FieldValue } from '@google-cloud/firestore'
-import { aggregateSkill, publicCalibration } from './calibration.mjs'
+import { CALIBRATION_VERSION, aggregateSkill, publicCalibration } from './calibration.mjs'
 import { completedReferenceDates } from './reference.mjs'
 import { bestReferences } from './reference-layer.mjs'
-import { scoreForecastRun } from './verification.mjs'
+import { calendarLeadDays, scoreForecastRun, VERIFICATION_METHOD } from './verification.mjs'
+import { SKILL_ALGORITHM_VERSION } from './skill-fusion.mjs'
 
 const RECENT_RUN_LIMIT = 160
 const SCORE_WINDOW_LIMIT = 3000
@@ -31,15 +32,30 @@ export async function loadCalibration(database, locationId) {
     .collection('publicWeather').doc(locationId)
     .collection('calibration').doc('current')
     .get()
-  return snapshot.exists ? snapshot.data() : null
+  const profile = snapshot.data()
+  return profile?.method === CALIBRATION_VERSION ? profile : null
 }
 
-async function existingDocumentPaths(database, references) {
+// Keep proxy data in references only. Re-evaluate late or corrected observations.
+export function measuredReference(reference) {
+  if ((reference.variableSources?.temperature ?? reference.source) !== 'dwd-cdc') return null
+  const measuredRain = (reference.variableSources?.precipitation ?? reference.source) === 'dwd-cdc'
+  return { ...reference, precipitationSum: measuredRain ? reference.precipitationSum : null }
+}
+
+async function currentScorePaths(database, candidates) {
+  const references = candidates.map(candidate => candidate.scoreRef)
+  const expected = new Map(candidates.map(candidate => [candidate.scoreRef.path, candidate.reference]))
   const paths = new Set()
   for (const group of chunks(references, 100)) {
     const snapshots = await database.getAll(...group)
-    snapshots.filter((snapshot) => snapshot.exists)
-      .forEach((snapshot) => paths.add(snapshot.ref.path))
+    for (const snapshot of snapshots) {
+      const score = snapshot.data()
+      const reference = expected.get(snapshot.ref.path)
+      if (score?.method === VERIFICATION_METHOD && score.reference.stationId === reference.station.id
+          && score.reference.temperatureMean === reference.temperatureMean
+          && score.reference.precipitationSum === reference.precipitationSum) paths.add(snapshot.ref.path)
+    }
   }
   return paths
 }
@@ -52,19 +68,18 @@ async function scoreDueForecasts(database, location, references) {
     .get()
   const candidates = runsSnapshot.docs.flatMap((document) => {
     const run = { id: document.id, ...document.data() }
+    // Older runs can contain partial MOSMIX days and zero-filled rain gaps.
+    if (run.algorithmVersion !== SKILL_ALGORITHM_VERSION) return []
     const dates = new Set(run.outlook?.fusion?.daily?.map((day) => day.date) ?? [])
     return references.flatMap((reference) => {
-      if (!dates.has(reference.date)) return []
+      if (!dates.has(reference.date) || !(calendarLeadDays(run.capturedAt, reference.date, location.timezone) > 0)) return []
       const scoreRef = locationRef.collection('verification')
         .doc(`${run.id}_${reference.date.replaceAll('-', '')}`)
       return [{ run, runRef: document.ref, reference, scoreRef }]
     })
   })
 
-  const existing = await existingDocumentPaths(
-    database,
-    candidates.map((candidate) => candidate.scoreRef),
-  )
+  const existing = await currentScorePaths(database, candidates)
   const due = candidates.filter((candidate) => !existing.has(candidate.scoreRef.path))
   const dueByRun = new Map()
   for (const candidate of due) {
@@ -87,14 +102,19 @@ async function scoreDueForecasts(database, location, references) {
   return sets.length
 }
 
-async function aggregateStoredScores(database, locationRef, now) {
+async function aggregateStoredScores(database, locationRef, now, location) {
   const scores = await locationRef.collection('verification')
     .orderBy('validDate', 'desc')
     .limit(SCORE_WINDOW_LIMIT)
     .get()
+  const [completedThrough] = completedReferenceDates(location.timezone, now, 1)
   const profile = {
-    ...aggregateSkill(scores.docs.map((document) => document.data())),
-    referenceSource: 'dwd-cdc-with-analysis-proxy-fallback',
+    ...aggregateSkill(scores.docs.map(document => document.data()).filter(score =>
+      score.method === VERIFICATION_METHOD && score.validDate <= completedThrough &&
+      (!location.dwdStationId || score.reference.stationId === location.dwdStationId) &&
+      calendarLeadDays(score.capturedAt, score.validDate, location.timezone) === score.leadDays && score.leadDays > 0
+    )),
+    referenceSource: 'dwd-cdc',
     updatedAt: now.toISOString(),
     scoreWindowLimit: SCORE_WINDOW_LIMIT,
   }
@@ -120,10 +140,9 @@ export async function updateVerification(
   await commitSets(database, references.map((reference) => ({
     reference: locationRef.collection('references').doc(reference.date),
     data: { ...reference, storedAt: FieldValue.serverTimestamp() },
-    options: { merge: true },
   })))
-  const newScores = await scoreDueForecasts(database, location, references)
-  const profile = await aggregateStoredScores(database, locationRef, now)
+  const newScores = await scoreDueForecasts(database, location, references.map(measuredReference).filter(Boolean))
+  const profile = await aggregateStoredScores(database, locationRef, now, location)
   return {
     referenceDays: references.length,
     newScores,

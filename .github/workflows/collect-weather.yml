@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 20
     env:
       FIREBASE_PROJECT_ID: isobar-7d8eb
-      FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+      HAS_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -42,10 +42,12 @@ jobs:
         run: npm run check
 
       - name: Report missing Firebase credentials
-        if: env.FIREBASE_SERVICE_ACCOUNT_JSON == ''
+        if: env.HAS_CREDENTIALS != 'true'
         run: echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON is missing; collection was verified but not published."
 
       - name: Collect and publish model runs
-        if: env.FIREBASE_SERVICE_ACCOUNT_JSON != ''
+        if: env.HAS_CREDENTIALS == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         working-directory: collector
         run: npm run collect

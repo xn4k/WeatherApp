@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { getOutlook } from '../api/outlook'
 import type { ChartSeries } from '../types/chart'
 import type { FusionDay, Outlook, OutlookModelDay, OutlookView } from '../types/outlook'
@@ -7,7 +7,7 @@ import LongRangeChart from './LongRangeChart.vue'
 import CalibrationStatusCard from './CalibrationStatus.vue'
 import MethodLab from './MethodLab.vue'
 import EvidencePanel from './EvidencePanel.vue'
-import ClimateCalendar from './ClimateCalendar.vue'
+const ClimateCalendar = defineAsyncComponent(() => import('./ClimateCalendar.vue'))
 
 const props = defineProps<{ latitude: number; longitude: number }>()
 
@@ -106,13 +106,16 @@ const chartSeries = computed<ChartSeries[]>(() => {
     id: model.id,
     label: `${model.short} · ${model.horizonDays} Tage`,
     color: modelColors[index % modelColors.length],
-    values: model.daily.map(valueOf),
+    values: dates.value.map(date => {
+      const day = model.daily.find(item => item.date === date)
+      return day ? valueOf(day) : null
+    }),
   }))
-  const dailyValues = dates.value.map((_, dayIndex) =>
+  const dailyValues = dates.value.map(date =>
     models
-      .map((model) => model.daily[dayIndex])
+      .map((model) => model.daily.find(day => day.date === date))
       .filter((day): day is OutlookModelDay => Boolean(day))
-      .map(valueOf),
+      .map(valueOf).filter((value): value is number => Number.isFinite(value)),
   )
   series.unshift({
     id: 'model-median',
@@ -153,7 +156,8 @@ function shortDate(date: string) {
   }).format(new Date(`${date}T12:00:00`))
 }
 
-function probability(value: number) {
+function probability(value: number | null) {
+  if (value === null) return '—'
   return `${Math.round(value)} %`
 }
 
@@ -169,18 +173,21 @@ function runTimestamp(value: string) {
 async function selectView(selected: OutlookView) {
   view.value = selected
   error.value = ''
-  if (results[selected]) return
   request?.abort()
-  request = new AbortController()
+  loading.value = false
+  if (results[selected]) return
+  const current = new AbortController()
+  request = current
   loading.value = true
   try {
-    results[selected] = await getOutlook(selected, props.latitude, props.longitude, request.signal)
+    const result = await getOutlook(selected, props.latitude, props.longitude, current.signal)
+    if (!current.signal.aborted) results[selected] = result
   } catch (cause) {
-    if ((cause as Error).name !== 'AbortError') {
+    if (!current.signal.aborted && (cause as Error).name !== 'AbortError') {
       error.value = cause instanceof Error ? cause.message : 'Langfristmodelle konnten nicht geladen werden.'
     }
   } finally {
-    loading.value = false
+    if (!current.signal.aborted) loading.value = false
   }
 }
 
@@ -247,7 +254,7 @@ onBeforeUnmount(() => request?.abort())
             {{ data.source === 'firebase'
               ? 'Gespeicherter Lauf · '
               : data.source === 'cache'
-                ? 'Browser-Cache · '
+                ? 'Cache · '
                 : data.source === 'stale'
                   ? 'Älterer Lauf · '
                   : '' }}Open-Meteo
@@ -287,9 +294,9 @@ onBeforeUnmount(() => request?.abort())
               : 'modellbalancierter Median' }}</p>
           </article>
           <article>
-            <span>80-%-Korridor</span>
+            <span>Modellband</span>
             <strong>{{ signalDay.temperatureP10.toFixed(1) }}–{{ signalDay.temperatureP90.toFixed(1) }}<small>°C</small></strong>
-            <p>P10 bis P90</p>
+            <p>P10 bis P90 · keine Garantie</p>
           </article>
           <article>
             <span>Rohsignal · Regen ≥ 1 mm</span>
@@ -327,7 +334,7 @@ onBeforeUnmount(() => request?.abort())
         </article>
         <article>
           <span>Regen-Signalverschiebung</span>
-          <strong>{{ data.runStability.meanAbsoluteRainShift.toFixed(1) }} Pp</strong>
+          <strong>{{ data.runStability.meanAbsoluteRainShift?.toFixed(1) ?? '—' }} Pp</strong>
         </article>
       </section>
 
@@ -344,12 +351,15 @@ onBeforeUnmount(() => request?.abort())
       />
 
 
+      <p v-if="data.mode === 'ensemble' && !data.evidence" class="notice">
+        Für diesen Lauf liegen keine archivierten Modellbewertungen oder Stationsvergleiche vor.
+      </p>
       <EvidencePanel
-        v-if="data.mode === 'ensemble'"
+        v-if="data.mode === 'ensemble' && data.evidence"
         :outlook="data"
       />
       <ClimateCalendar
-        v-if="data.mode === 'ensemble'"
+        v-if="data.mode === 'ensemble' && data.referenceProfile"
         :latitude="latitude"
         :longitude="longitude"
         :outlook="data"

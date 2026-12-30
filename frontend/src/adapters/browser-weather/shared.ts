@@ -4,7 +4,7 @@ export const ENSEMBLE_URL = 'https://ensemble-api.open-meteo.com/v1/ensemble'
 export const SEASONAL_URL = 'https://seasonal-api.open-meteo.com/v1/seasonal'
 
 export async function fetchJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal })
+  const response = await fetch(url, { signal: AbortSignal.any([AbortSignal.timeout(25000), ...(signal ? [signal] : [])]) })
   if (!response.ok) throw new Error(`Open-Meteo antwortet mit HTTP ${response.status}.`)
   return response.json() as Promise<T>
 }

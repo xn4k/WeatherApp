@@ -18,13 +18,13 @@ export function compareFusionRuns(previousOutlook, currentOutlook) {
         (day.temperatureP90 - day.temperatureP10) -
         (previous.temperatureP90 - previous.temperatureP10),
       ),
-      rainProbability1mmShift: round(
-        day.rainProbability1mm - previous.rainProbability1mm,
-      ),
+      rainProbability1mmShift: [day.rainProbability1mm, previous.rainProbability1mm].every(Number.isFinite)
+        ? round(day.rainProbability1mm - previous.rainProbability1mm) : null,
     }]
   })
   if (!daily.length) return null
 
+  const rainShifts = daily.map(day => day.rainProbability1mmShift).filter(Number.isFinite)
   const absoluteTemperatureShifts = daily.map((day) => Math.abs(day.temperatureP50Shift))
   return {
     method: STABILITY_VERSION,
@@ -34,9 +34,8 @@ export function compareFusionRuns(previousOutlook, currentOutlook) {
       absoluteTemperatureShifts.reduce((sum, value) => sum + value, 0) / daily.length,
     ),
     maximumAbsoluteTemperatureShift: round(Math.max(...absoluteTemperatureShifts)),
-    meanAbsoluteRainShift: round(
-      daily.reduce((sum, day) => sum + Math.abs(day.rainProbability1mmShift), 0) / daily.length,
-    ),
+    meanAbsoluteRainShift: rainShifts.length
+      ? round(rainShifts.reduce((sum, shift) => sum + Math.abs(shift), 0) / rainShifts.length) : null,
     meanTemperatureSpreadChange: round(
       daily.reduce((sum, day) => sum + day.temperatureSpreadShift, 0) / daily.length,
     ),

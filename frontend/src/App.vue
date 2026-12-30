@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getForecast } from './api/weather'
 import DailyForecast from './components/DailyForecast.vue'
 import LocationSearch from './components/LocationSearch.vue'
-import LongRangeLab from './components/LongRangeLab.vue'
 import PaletteControl from './components/PaletteControl.vue'
 import WeatherChart from './components/WeatherChart.vue'
 import { usePalette } from './composables/usePalette'
 import type { Forecast, LocationResult } from './types/weather'
 import { formatTime, formatUpdated, weatherLabel, windDirection } from './lib/weather'
+
+const LongRangeLab = defineAsyncComponent(() => import('./components/LongRangeLab.vue'))
+const offline = ref(!navigator.onLine)
+function connectionChanged() {
+  offline.value = !navigator.onLine
+  if (!offline.value) loadForecast()
+}
 
 const { current: palette, automatic: automaticPalette, palettes, nextPalette, toggleAutomatic } =
   usePalette()
@@ -37,6 +43,7 @@ const palettePosition = computed(
   () => palettes.findIndex((item) => item.id === palette.value.id) + 1,
 )
 
+const highs = computed(() => forecast.value?.modelSummaries.map(model => model.todayMax) ?? [])
 const agreementText = computed(() => {
   const value = forecast.value?.consensus.agreement
   if (value === 'hoch') return 'Die Modelle liegen eng beieinander.'
@@ -46,31 +53,44 @@ const agreementText = computed(() => {
 
 async function loadForecast() {
   controller?.abort()
-  controller = new AbortController()
+  const current = new AbortController()
+  controller = current
   loading.value = true
   error.value = ''
   try {
-    forecast.value = await getForecast(
+    const result = await getForecast(
       location.value.latitude,
       location.value.longitude,
       location.value.name,
-      controller.signal,
+      AbortSignal.any([current.signal, AbortSignal.timeout(18000)]),
     )
+    if (!current.signal.aborted) forecast.value = result
   } catch (reason) {
-    if ((reason as Error).name !== 'AbortError') {
-      error.value = (reason as Error).message
+    if (!current.signal.aborted) {
+      error.value = (reason as Error).name === 'TimeoutError'
+        ? 'Zeitlimit überschritten. Bitte erneut versuchen.' : (reason as Error).message
     }
   } finally {
-    loading.value = false
+    if (!current.signal.aborted) loading.value = false
   }
 }
 
 function selectLocation(value: LocationResult) {
+  forecast.value = null
   location.value = value
   loadForecast()
 }
 
-onMounted(loadForecast)
+onMounted(() => {
+  window.addEventListener('online', connectionChanged)
+  window.addEventListener('offline', connectionChanged)
+  loadForecast()
+})
+onBeforeUnmount(() => {
+  controller?.abort()
+  window.removeEventListener('online', connectionChanged)
+  window.removeEventListener('offline', connectionChanged)
+})
 </script>
 
 <template>
@@ -93,15 +113,19 @@ onMounted(loadForecast)
     </header>
 
     <main>
-      <div v-if="loading && !forecast" class="loading-state">
+      <p v-if="offline || (error && forecast)" class="forecast-alert" role="status">
+        {{ offline ? 'Offline · Die Verbindung wird automatisch erneut geprüft.' : 'Aktualisierung fehlgeschlagen · ' + error }}
+        {{ forecast ? 'Angezeigt wird der letzte verfügbare Stand.' : '' }}
+      </p>
+      <div v-if="loading && !forecast" role="status" class="loading-state">
         <span class="loading-orbit"></span>
-        <p>Modelldaten werden abgeglichen</p>
+        <p>Modelldaten für {{ location.name }} werden abgeglichen</p>
         <small>ICON · IFS · GFS</small>
       </div>
 
-      <section v-else-if="error && !forecast" class="error-state">
+      <section v-else-if="error && !forecast" role="alert" class="error-state">
         <p class="eyebrow">Keine belastbaren Daten</p>
-        <h1>Die Wetterquellen antworten gerade nicht.</h1>
+        <h1>Für {{ location.name }} sind gerade keine Daten verfügbar.</h1>
         <p>{{ error }}</p>
         <button type="button" @click="loadForecast">Erneut versuchen</button>
       </section>
@@ -123,8 +147,8 @@ onMounted(loadForecast)
           </div>
 
           <div class="data-status">
-            <span :class="{ stale: forecast.stale }">
-              {{ forecast.stale ? 'Ältere Daten' : 'Aktualisiert' }}
+            <span :class="{ stale: forecast.stale || offline || error }">
+              {{ forecast.stale || offline || error ? 'Datenstand' : 'Aktualisiert' }}
             </span>
             <strong>{{ formatUpdated(forecast.updatedAt) }} Uhr</strong>
             <button type="button" :disabled="loading" @click="loadForecast">
@@ -132,6 +156,13 @@ onMounted(loadForecast)
             </button>
           </div>
         </section>
+
+        <div class="forecast-range" role="group" aria-label="Modellvergleich für heute">
+          <strong>Heute · Hoch {{ forecast.consensus.todayMax.toFixed(1) }} °C</strong>
+          <span v-if="highs.length > 1">{{ highs.length }} Modelle · {{ Math.min(...highs).toFixed(1) }} bis {{ Math.max(...highs).toFixed(1) }} °C</span>
+          <span v-else>Nur ein Modell verfügbar</span>
+          <span>{{ highs.length > 1 ? agreementText : 'Kein Modellvergleich möglich.' }}</span>
+        </div>
 
         <section class="facts-grid" aria-label="Aktuelle Wetterwerte">
           <article>
@@ -162,15 +193,16 @@ onMounted(loadForecast)
           <div class="model-intro">
             <p class="eyebrow">Einordnung, keine Schlagzeile</p>
             <h2>Was die Modelle tatsächlich sagen</h2>
-            <p>
+            <p v-if="highs.length > 1">
               Erwartete Höchsttemperatur heute
               <strong>{{ forecast.consensus.todayMax.toFixed(1) }} °C</strong>.
               Die Modellspanne beträgt
               <strong>{{ forecast.consensus.maxSpread.toFixed(1) }} K</strong>.
               {{ agreementText }}
             </p>
+            <p>Regen 6 h · Median der stündlichen Wahrscheinlichkeiten ab der aktuellen Stunde</p>
           </div>
-          <div class="agreement">
+          <div v-if="highs.length > 1" class="agreement">
             <span>Übereinstimmung</span>
             <strong>{{ forecast.consensus.agreement }}</strong>
             <div class="agreement-scale">

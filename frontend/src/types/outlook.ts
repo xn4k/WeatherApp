@@ -17,7 +17,7 @@ export interface OutlookModelDay {
   temperatureMin: number
   temperatureMax: number
   precipitationProbability: number | null
-  precipitation: number
+  precipitation: number | null
 }
 
 export interface OutlookModel {
@@ -33,9 +33,9 @@ export interface EnsembleDay {
   temperatureMedian: number
   temperatureP10: number
   temperatureP90: number
-  precipitationMedian: number
-  precipitationP10: number
-  precipitationP90: number
+  precipitationMedian: number | null
+  precipitationP10: number | null
+  precipitationP90: number | null
 }
 
 export interface EnsembleModel {
@@ -53,11 +53,11 @@ export interface FusionDay {
   temperatureP50: number
   temperatureP75: number
   temperatureP90: number
-  precipitationP10: number
-  precipitationP50: number
-  precipitationP90: number
-  rainProbability1mm: number
-  rainProbability10mm: number
+  precipitationP10: number | null
+  precipitationP50: number | null
+  precipitationP90: number | null
+  rainProbability1mm: number | null
+  rainProbability10mm: number | null
   modelCount: number
   memberCount: number
 }
@@ -66,7 +66,7 @@ export interface RunStabilityDay {
   date: string
   temperatureP50Shift: number
   temperatureSpreadShift: number
-  rainProbability1mmShift: number
+  rainProbability1mmShift: number | null
 }
 
 export interface RunStability {
@@ -75,13 +75,13 @@ export interface RunStability {
   comparedDays: number
   meanAbsoluteTemperatureShift: number
   maximumAbsoluteTemperatureShift: number
-  meanAbsoluteRainShift: number
+  meanAbsoluteRainShift: number | null
   meanTemperatureSpreadChange: number
   daily: RunStabilityDay[]
 }
 
 export interface CalibrationStatus {
-  method: 'skill-calibration-v1.0.0'
+  method: 'skill-calibration-v1.0.0' | 'skill-calibration-v2.0.0'
   status: 'collecting' | 'active'
   referenceKind: 'dwd-station' | 'analysis-proxy'
   distinctDays: number

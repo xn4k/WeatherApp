@@ -43,16 +43,16 @@ func NewClient() *Client {
 type forecastResponse struct {
 	Timezone string `json:"timezone"`
 	Current  struct {
-		Time                string  `json:"time"`
-		Temperature         float64 `json:"temperature_2m"`
-		ApparentTemperature float64 `json:"apparent_temperature"`
-		Humidity            float64 `json:"relative_humidity_2m"`
-		Precipitation       float64 `json:"precipitation"`
-		WeatherCode         int     `json:"weather_code"`
-		Pressure            float64 `json:"surface_pressure"`
-		WindSpeed           float64 `json:"wind_speed_10m"`
-		WindDirection       float64 `json:"wind_direction_10m"`
-		WindGusts           float64 `json:"wind_gusts_10m"`
+		Time                string   `json:"time"`
+		Temperature         *float64 `json:"temperature_2m"`
+		ApparentTemperature *float64 `json:"apparent_temperature"`
+		Humidity            *float64 `json:"relative_humidity_2m"`
+		Precipitation       *float64 `json:"precipitation"`
+		WeatherCode         *int     `json:"weather_code"`
+		Pressure            *float64 `json:"surface_pressure"`
+		WindSpeed           *float64 `json:"wind_speed_10m"`
+		WindDirection       *float64 `json:"wind_direction_10m"`
+		WindGusts           *float64 `json:"wind_gusts_10m"`
 	} `json:"current"`
 	Hourly struct {
 		Time                     []string  `json:"time"`
@@ -157,20 +157,27 @@ func (c *Client) fetchModel(ctx context.Context, coordinates weather.Coordinates
 		return weather.ModelForecast{}, "", fmt.Errorf("%s response invalid: %w", model.label, err)
 	}
 
+	current := payload.Current
+	if len(current.Time) < 13 || current.Temperature == nil || current.ApparentTemperature == nil ||
+		current.Humidity == nil || current.Pressure == nil || current.Precipitation == nil ||
+		current.WindSpeed == nil || current.WindGusts == nil || current.WindDirection == nil ||
+		current.WeatherCode == nil || len(payload.Daily.Time) == 0 || len(payload.Hourly.Time) == 0 {
+		return weather.ModelForecast{}, "", fmt.Errorf("%s returned incomplete forecast", model.label)
+	}
 	result := weather.ModelForecast{
 		ID:    model.id,
 		Label: model.label,
 		Current: weather.Current{
 			Time:                payload.Current.Time,
-			Temperature:         payload.Current.Temperature,
-			ApparentTemperature: payload.Current.ApparentTemperature,
-			Humidity:            payload.Current.Humidity,
-			Pressure:            payload.Current.Pressure,
-			Precipitation:       payload.Current.Precipitation,
-			WindSpeed:           payload.Current.WindSpeed,
-			WindGusts:           payload.Current.WindGusts,
-			WindDirection:       payload.Current.WindDirection,
-			WeatherCode:         payload.Current.WeatherCode,
+			Temperature:         *current.Temperature,
+			ApparentTemperature: *current.ApparentTemperature,
+			Humidity:            *current.Humidity,
+			Pressure:            *current.Pressure,
+			Precipitation:       *current.Precipitation,
+			WindSpeed:           *current.WindSpeed,
+			WindGusts:           *current.WindGusts,
+			WindDirection:       *current.WindDirection,
+			WeatherCode:         *current.WeatherCode,
 		},
 	}
 	for index, timestamp := range payload.Hourly.Time {

@@ -95,7 +95,7 @@ function pairedErrors(documents, bucket, leftId, rightId) {
     if (document.leadBucket !== bucket) return
     const left = document.modelScores?.[leftId]
     const right = document.modelScores?.[rightId]
-    if (!left || !right || !Number.isFinite(document.reference?.temperatureMean)) return
+    if (!Number.isFinite(left?.temperatureMedian) || !Number.isFinite(right?.temperatureMedian) || !Number.isFinite(document.reference?.temperatureMean)) return
     const values = byDate.get(document.validDate) ?? []
     values.push([
       left.temperatureMedian - document.reference.temperatureMean,
@@ -155,7 +155,7 @@ function outOfSampleGate(documents) {
     lowerConfidence95: Number.isFinite(lower95) ? round(lower95, 3) : null,
     notice: eligible
       ? 'Der Shadow-Challenger ist im gepaarten Zukunftstest besser. Eine produktive Promotion bleibt eine explizite, versionierte Entscheidung.'
-      : `Die Live-Fusion bleibt Champion, bis mindestens ${OUT_OF_SAMPLE_MINIMUM_DAYS} unabhaengige Tage und eine positive untere 95-%-Grenze vorliegen.`,
+      : `Die Live-Fusion bleibt Champion, bis mindestens ${OUT_OF_SAMPLE_MINIMUM_DAYS} verschiedene Tage und eine positive untere 95-%-Grenze vorliegen.`,
   }
 }
 
@@ -169,7 +169,7 @@ export function aggregateEvidence(scoreDocuments) {
     for (const modelId of modelIds) {
       const errors = independentDailyValues(documents, (document) => {
         const score = document.modelScores?.[modelId]
-        return score && Number.isFinite(document.reference?.temperatureMean)
+        return Number.isFinite(score?.temperatureMedian) && Number.isFinite(document.reference?.temperatureMean)
           ? score.temperatureMedian - document.reference.temperatureMean
           : null
       })
@@ -191,7 +191,7 @@ export function aggregateEvidence(scoreDocuments) {
     const conformity = independentDailyValues(documents, (document) => {
       const baseline = document.systemScores?.baseline
       const observation = document.reference?.temperatureMean
-      if (!Number.isFinite(observation) || !Number.isFinite(baseline?.temperatureP10) || !Number.isFinite(baseline?.temperatureP90)) return null
+      if (!Number.isFinite(observation) || baseline?.temperatureP10 > baseline?.temperatureP90 || !Number.isFinite(baseline?.temperatureP10) || !Number.isFinite(baseline?.temperatureP90)) return null
       return Math.max(baseline.temperatureP10 - observation, observation - baseline.temperatureP90, 0)
     })
     const intervalHits = independentDailyValues(documents, (document) => (
@@ -227,14 +227,14 @@ export function evidenceDistribution(models, date, bucket, profile, variable = '
   for (const model of models.filter((candidate) => candidate.includeInFusion !== false)) {
     const day = model.daily?.find((candidate) => candidate.date === date)
     if (!day) continue
-    const members = variable === 'temperature' ? day.temperatureMembers : day.precipitationMembers
+    const members = (variable === 'temperature' ? day.temperatureMembers : day.precipitationMembers)?.filter(Number.isFinite)
     if (!members?.length) continue
     const weight = modelWeight(profile, bucket, model.id, variable)
     const bias = variable === 'temperature'
       ? profile?.evidence?.parametersByBucket?.[bucket]?.modelParameters?.[model.id]?.temperatureBias ?? 0
       : 0
     const memberWeight = weight.total / members.length
-    members.filter(Number.isFinite).forEach((value) => points.push({
+    members.forEach((value) => points.push({
       value: variable === 'temperature' ? value - bias : value,
       weight: memberWeight,
       modelId: model.id,
@@ -252,7 +252,7 @@ export function evidenceDistribution(models, date, bucket, profile, variable = '
 
 export function buildShadowEvidence(models, fusion, profile) {
   const daily = fusion.daily.map((raw, index) => {
-    const bucket = leadBucket(index)
+    const bucket = raw.leadBucket ?? leadBucket(index)
     const temperature = evidenceDistribution(models, raw.date, bucket, profile, 'temperature')
     const precipitation = evidenceDistribution(models, raw.date, bucket, profile, 'precipitation')
     const expansion = profile?.evidence?.parametersByBucket?.[bucket]?.conformalExpansion ?? 0

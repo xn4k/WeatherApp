@@ -72,6 +72,10 @@ function modelURL(latitude: number, longitude: number, model: string) {
 }
 
 function normalizeModel(raw: RawForecast, id: string, label: string): ModelForecast {
+  if (!raw.current?.time || !raw.daily?.time?.length || !raw.hourly?.time?.length ||
+      Object.entries(raw.current).some(([key, value]) => key !== 'time' && !Number.isFinite(value))) {
+    throw new Error('Unvollständige Modellwerte.')
+  }
   return {
     id,
     label,
@@ -119,7 +123,7 @@ function summarize(models: ModelForecast[]): ModelSummary[] {
       label: model.label,
       todayMax: today.temperatureMax,
       todayMin: today.temperatureMin,
-      nextSixHourRain: median(model.hourly.slice(0, 6).map((point) => point.precipitationProbability)),
+      nextSixHourRain: median(model.hourly.filter(point => point.time.slice(0, 13) >= model.current.time.slice(0, 13)).slice(0, 6).map((point) => point.precipitationProbability)),
     }]
   })
 }

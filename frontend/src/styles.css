@@ -367,7 +367,11 @@ footer a:hover, footer a:focus-visible { color: var(--accent); }
   .palette-control { justify-self: end; }
   .claim { display: none; }
   .current-section { grid-template-columns: 1fr 1.4fr; }
-  .data-status { display: none; }
+  .data-status {
+    grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
+    justify-self: stretch; gap: 8px; padding-bottom: 12px;
+  }
+  .data-status button { margin: 0 0 0 auto; }
   .facts-grid { grid-template-columns: repeat(2, 1fr); }
   .facts-grid article:nth-child(2) { border-right: 0; }
   .facts-grid article:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
@@ -386,10 +390,13 @@ footer a:hover, footer a:focus-visible { color: var(--accent); }
   .location-search, .search-shell { width: 100%; }
   .current-section {
     min-height: 310px; grid-template-columns: 1fr; align-content: center;
-    gap: 42px; padding: 46px 0;
+    gap: 22px; padding: 28px 0 6px;
   }
   .current-reading { justify-content: flex-start; }
-  .temperature { font-size: 86px; }
+  .temperature { font-size: clamp(52px, 17vw, 86px); }
+  .current-reading { flex-wrap: wrap; gap: 14px; }
+  .data-status strong { font-size: 11px; }
+  .model-table .table-head, .facts-grid article > span { font-size: 10px; }
   .facts-grid { grid-template-columns: 1fr 1fr; }
   .facts-grid article { min-height: 125px; padding: 20px; }
   .facts-grid strong { font-size: 24px; }
@@ -417,4 +424,25 @@ footer a:hover, footer a:focus-visible { color: var(--accent); }
     animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+}
+
+.forecast-range, .forecast-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem 1.4rem;
+  padding: .95rem 1rem;
+  font-size: .88rem;
+  line-height: 1.5;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+}
+.forecast-range strong { color: var(--accent); }
+.forecast-alert { border-color: var(--orange); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 600px) {
+  .forecast-range { display: grid; }
+  button { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

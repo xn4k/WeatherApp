@@ -25,15 +25,17 @@ async function fetchText(url, fetchImpl) {
 }
 
 function numeric(value) {
+  if (!String(value ?? '').trim()) return null
   const parsed = Number(String(value ?? '').trim().replace(',', '.'))
   return Number.isFinite(parsed) && parsed > -900 ? parsed : null
 }
 
 function isoDate(value) {
   const digits = String(value ?? '').trim()
-  return /^\d{8}$/.test(digits)
+  const date = /^\d{8}$/.test(digits)
     ? `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`
     : null
+  return date && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date) ? date : null
 }
 
 export function parseStationCatalog(text) {
@@ -70,6 +72,7 @@ export function selectStation(location, stations) {
   const configured = location.dwdStationId
     ? stations.find((station) => station.id === String(location.dwdStationId).padStart(5, '0'))
     : null
+  if (location.dwdStationId && !configured) throw new Error('Konfigurierte DWD-Station fehlt im Katalog.')
   const candidates = configured ? [configured] : stations
   const ranked = candidates.map((station) => {
     const distance = distanceKm(location, station)
@@ -95,16 +98,18 @@ function archiveText(bytes) {
   return decode(entry[1])
 }
 
-export function parseDailyObservations(text, qualityStatus = 'provisional') {
+export function parseDailyObservations(text, qualityStatus = 'provisional', stationId) {
   const lines = text.split(/\r?\n/).filter(Boolean)
   if (!lines.length) return []
   const headers = lines[0].split(';').map((value) => value.trim())
   return lines.slice(1).flatMap((line) => {
     const cells = line.split(';')
     const row = Object.fromEntries(headers.map((header, index) => [header, cells[index]?.trim()]))
+    if (stationId && row.STATIONS_ID?.padStart(5, '0') !== stationId) return []
     const date = isoDate(row.MESS_DATUM)
     const temperatureMean = numeric(row.TMK)
-    const precipitationSum = numeric(row.RSK)
+    const rain = numeric(row.RSK)
+    const precipitationSum = rain < 0 ? null : rain
     if (!date || (!Number.isFinite(temperatureMean) && !Number.isFinite(precipitationSum))) return []
     return [{
       date,
@@ -144,12 +149,13 @@ export async function loadDwdObservations(
   const station = selectStation(location, stations)
   const recentName = `tageswerte_KL_${station.id}_akt.zip`
   const recentBytes = await fetchBytes(`${BASE}/recent/${recentName}`, fetchImpl)
-  const recent = parseDailyObservations(archiveText(recentBytes), 'provisional')
+  const recent = parseDailyObservations(archiveText(recentBytes), 'provisional', station.id)
+  if (!recent.length) throw new Error('DWD liefert keine passenden Tageswerte.')
   let historical = []
   if (includeHistorical) {
     const name = await historicalArchiveName(station.id, fetchImpl)
     const bytes = await fetchBytes(`${HISTORICAL_URL}${name}`, fetchImpl)
-    historical = parseDailyObservations(archiveText(bytes), 'final')
+    historical = parseDailyObservations(archiveText(bytes), 'final', station.id)
   }
   return {
     source: DWD_REFERENCE_SOURCE,

@@ -7,7 +7,7 @@ Diese Stufe macht aus gespeicherten Prognosen eine überprüfbare Zeitreihe. Sie
 ```mermaid
 flowchart LR
     A[Gespeicherter Forecast-Run] --> C[Zuordnung nach Gültigkeitstag]
-    B[Historische Referenzanalyse] --> C
+    B[DWD-Stationsmessung] --> C
     C --> D[MAE · CRPS · Brier]
     D --> E[Aggregation pro Modell und Horizont]
     E --> F{Mindestens 14 verschiedene Tage?}
@@ -25,7 +25,7 @@ Die erste Referenzquelle sind tägliche DWD-CDC-Stationsmessungen. Für Köln is
 
 Fehlt ein Messtag, nutzt ISOBAR die Open-Meteo Historical Forecast API mit `Best Match` als ausdrücklich markierten `analysis-proxy`:
 
-- Der Proxy liegt näher an den analysierten Wetterbedingungen als eine alte Vorhersage.
+- Der Proxy bleibt im Referenzarchiv. Für Verifikation v2 sind gemessene Temperaturen erforderlich. Fehlt gemessener Regen, bleiben die zugehörigen Fehler und Brier Scores leer.
 - Er ist global und im gleichen Tagesformat verfügbar.
 - Er ist keine lokale Stationsmessung und kein perfekter Ground Truth.
 - Ein Fallback-Dokument wird nie als DWD-Messung ausgegeben.
@@ -42,7 +42,7 @@ Für jeden Modell-Run und Gültigkeitstag werden gespeichert:
 
 Die Ergebnisse werden getrennt aggregiert für:
 
-- Tag 0–3;
+- Tag 1–3 (der interne Schlüssel bleibt `days-0-3`);
 - Tag 4–7;
 - Tag 8–15;
 - Tag 16–30.
@@ -51,7 +51,7 @@ Ein Modell wird dadurch nicht für einen naturgemäß schwierigeren 15-Tage-Hori
 
 ## Aktivierungsregel
 
-Skill-Gewichte werden erst ab 14 **verschiedenen Gültigkeitstagen** pro Modell und Horizont aktiviert. Vier Modellläufe desselben Tages zählen dabei nicht als vier unabhängige Tage.
+Skill-Gewichte brauchen mindestens 14 **gemeinsame Gültigkeitstage** je Messgröße und Horizont. Die Gewichte vergleichen nur Läufe mit vollständigen Verlusten für alle teilnehmenden Modelle. Zuerst wird je Tag gemittelt, danach über Tage. Die deskriptive Tabelle zeigt dagegen je Modell alle verfügbaren Läufe. Der [Prüfbericht](QUALITAET.md) erläutert den Versionswechsel.
 
 Aktive Gewichte sind:
 
@@ -82,7 +82,7 @@ Die Aggregation verwendet ein rollierendes Fenster von maximal 3.000 Score-Dokum
 
 ## Evidence-Status
 
-Umgesetzt sind DWD-Stationsreferenz, MOSMIX-Challenger, Bias- und Abhängigkeitsparameter im Shadow-Modus, ein transparenter Fragility Index und ein gepaartes Out-of-Sample-Gate. Das Gate verlangt mindestens 30 unabhängige Tage und eine positive untere 95-%-Grenze der CRPS-Verbesserung.
+Das Gate verlangt mindestens 30 verschiedene Tage und eine positive untere geschätzte 95-%-Grenze der CRPS-Verbesserung. Aufeinanderfolgende Tage können statistisch abhängig sein.
 
 Offen bleiben:
 

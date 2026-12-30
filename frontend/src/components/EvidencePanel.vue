@@ -31,7 +31,7 @@ const metricRows = computed(() => {
       modelId,
       ...value,
       weight: weights?.temperature?.[modelId] ?? 1,
-      bias: parameters[modelId]?.temperatureBias ?? 0,
+      bias: (parameters[modelId]?.samples ?? 0) >= 14 ? parameters[modelId]?.temperatureBias : null,
       diversity: parameters[modelId]?.diversityPenalty ?? 1,
     }))
     .sort((left, right) => (left.temperatureCrps ?? 999) - (right.temperatureCrps ?? 999))
@@ -73,6 +73,7 @@ function value(number: number | null | undefined, digits = 1) {
         <small v-if="outlook.referenceProfile?.station">
           Station {{ outlook.referenceProfile.station.id }} · {{ value(outlook.referenceProfile.station.distanceKm) }} km
         </small>
+        <small>Letzte Messung · {{ outlook.referenceProfile?.latestObservationDate ?? 'keine Angabe' }}</small>
       </div>
     </header>
 
@@ -81,6 +82,7 @@ function value(number: number | null | undefined, digits = 1) {
         v-for="day in fusionDays"
         :key="day.date"
         type="button"
+        :aria-pressed="selectedDate === day.date"
         :class="{ active: selectedDate === day.date }"
         @click="selectedDate = day.date"
       >
@@ -105,7 +107,8 @@ function value(number: number | null | undefined, digits = 1) {
       <article class="forecast-card mosmix">
         <span>03 / DWD Challenger</span>
         <strong>{{ value(mosmix?.temperatureMean) }}<small>°C Mittel</small></strong>
-        <p v-if="mosmix">{{ value(mosmix.temperatureMin) }}–{{ value(mosmix.temperatureMax) }} °C · {{ value(mosmix.precipitationSum) }} mm</p>
+        <p v-if="mosmix && mosmix.temperatureMean === null">Unvollständiger Tag</p>
+        <p v-else-if="mosmix">{{ value(mosmix.temperatureMin) }}–{{ value(mosmix.temperatureMax) }} °C · {{ value(mosmix.precipitationSum) }} mm</p>
         <p v-else>Für diesen Horizont nicht verfügbar.</p>
         <em>stationsoptimierte Außenreferenz</em>
       </article>
@@ -133,11 +136,11 @@ function value(number: number | null | undefined, digits = 1) {
         <strong v-if="gate?.status === 'eligible'">Promotion prüfbar</strong>
         <strong v-else-if="gate?.status === 'baseline-retained'">Champion bleibt aktiv</strong>
         <strong v-else>Lernphase · {{ gate?.distinctDays ?? 0 }}/{{ gate?.minimumDays ?? 30 }} Tage</strong>
-        <p>Entscheidend ist eine positive untere 95-%-Grenze der gepaarten CRPS-Verbesserung – nicht ein schöner Rücktest.</p>
+        <p>Die 95-%-Grenze ist eine Näherung. Fehler benachbarter Tage können zusammenhängen.</p>
       </div>
       <div class="gate-meter" :style="{ '--progress': `${progress}%` }">
         <i></i>
-        <div><span>0</span><span>30 unabhängige Tage</span></div>
+        <div><span>0</span><span>30 verschiedene Tage</span></div>
       </div>
       <dl>
         <div><dt>Champion CRPS</dt><dd>{{ value(gate?.baselineCrps, 3) }}</dd></div>
@@ -146,14 +149,19 @@ function value(number: number | null | undefined, digits = 1) {
       </dl>
     </div>
 
+    <p v-if="metricRows.length" class="evidence-note">
+      Fehler je Modell über alle verfügbaren Läufe. Für die Temperaturgewichte zählen gemeinsame Läufe
+      ({{ metricRows.find(row => row.temperaturePairedDays != null)?.temperaturePairedDays ?? '—' }} Tage).
+      Tatsächliche Trefferquote im P10–P90-Band · {{ value(outlook.calibration?.evidence?.parametersByBucket?.[shadow?.leadBucket ?? '']?.rawIntervalCoverage) }} %
+    </p>
     <div v-if="metricRows.length" class="score-table">
       <div class="score-head"><span>Modell / Horizont {{ shadow?.leadBucket }}</span><span>T-MAE</span><span>CRPS</span><span>Brier ≥1 mm</span><span>Bias</span><span>Diversity</span><span>Gewicht</span></div>
       <div v-for="row in metricRows" :key="row.modelId">
-        <strong>{{ row.modelId }}</strong>
+        <strong>{{ row.modelId }} · {{ row.distinctDays }} T.</strong>
         <span>{{ value(row.temperatureMae, 2) }}</span>
         <span>{{ value(row.temperatureCrps, 2) }}</span>
         <span>{{ value(row.brier1mm, 3) }}</span>
-        <span>{{ row.bias > 0 ? '+' : '' }}{{ value(row.bias, 2) }}°</span>
+        <span>{{ (row.bias ?? 0) > 0 ? '+' : '' }}{{ value(row.bias, 2) }}°</span>
         <span>{{ value(row.diversity, 2) }}×</span>
         <span>{{ value(row.weight, 2) }}×</span>
       </div>

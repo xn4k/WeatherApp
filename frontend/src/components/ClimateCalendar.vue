@@ -17,6 +17,7 @@ function monthDay(date: string) { return date.slice(5) }
 
 async function load(date: string) {
   const key = monthDay(date)
+  loading.value = false
   selectedDate.value = date
   error.value = ''
   const rootDay = props.outlook.climateToday
@@ -25,13 +26,16 @@ async function load(date: string) {
   else {
     loading.value = true
     try {
-      climate.value = await getClimateDay(props.latitude, props.longitude, key)
-      cache.set(key, climate.value)
+      const result = await getClimateDay(props.latitude, props.longitude, key)
+      cache.set(key, result)
+      if (date !== selectedDate.value) return
+      climate.value = result
     } catch (cause) {
+      if (date !== selectedDate.value) return
       error.value = cause instanceof Error ? cause.message : 'Klimatag konnte nicht geladen werden.'
       climate.value = null
     } finally {
-      loading.value = false
+      if (date === selectedDate.value) loading.value = false
     }
   }
   historyIndex.value = Math.max(0, (climate.value?.history.length ?? 1) - 1)

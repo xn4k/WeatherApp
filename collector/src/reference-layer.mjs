@@ -2,7 +2,7 @@ import { FieldValue } from '@google-cloud/firestore'
 import { createHash } from 'node:crypto'
 import { buildClimateCalendar, CLIMATE_METHOD } from './climate.mjs'
 import { loadDwdObservations, stationReferences } from './dwd-observations.mjs'
-import { loadReferenceDays } from './reference.mjs'
+import { completedReferenceDates, loadReferenceDays } from './reference.mjs'
 
 const CLIMATE_REFRESH_MS = 28 * 24 * 60 * 60_000
 const WRITE_BATCH_LIMIT = 350
@@ -63,9 +63,15 @@ export async function prepareReferenceLayer(
   const includeHistorical = !database || needsClimateRefresh(current?.data()?.referenceProfile, now)
   try {
     const bundle = await loadDwdObservations(location, { fetchImpl, includeHistorical })
-    const latestObservation = bundle.recent.at(-1) ?? null
+    const recentDates = completedReferenceDates(location.timezone, now, 3)
+    const latestObservation = bundle.recent.filter(day => day.date <= recentDates.at(-1) && Number.isFinite(day.temperatureMean)).at(-1) ?? null
+    const fresh = recentDates.includes(latestObservation?.date)
     let calendar = []
-    let today = current?.data()?.climateToday ?? null
+    let today = null
+    if (!includeHistorical && locationRef) {
+      const currentDay = await locationRef.collection('climateCalendar').doc(localMonthDay(location.timezone, now)).get()
+      today = currentDay.data() ?? null
+    }
     let hash = current?.data()?.referenceProfile?.climateHash ?? null
     if (includeHistorical) {
       calendar = buildClimateCalendar(bundle.observations, bundle.station)
@@ -77,7 +83,7 @@ export async function prepareReferenceLayer(
       method: 'reference-layer-v1.0.0',
       primarySource: 'dwd-cdc',
       fallbackSource: 'open-meteo-analysis-proxy',
-      status: 'active',
+      status: fresh ? 'active' : 'fallback',
       station: bundle.station,
       latestObservationDate: latestObservation?.date ?? null,
       latestQualityStatus: latestObservation?.qualityStatus ?? null,
@@ -109,9 +115,12 @@ export async function prepareReferenceLayer(
       notice: `DWD-Referenz temporaer nicht verfuegbar; Analysis-Proxy aktiv (${error.message}).`,
     }
     if (database && locationRef) {
-      await locationRef.set({ referenceProfile, referenceUpdatedAt: FieldValue.serverTimestamp() }, { merge: true })
+      await locationRef.set({
+        referenceProfile, climateToday: null, latestObservation: null,
+        referenceUpdatedAt: FieldValue.serverTimestamp(),
+      }, { mergeFields: ['referenceProfile', 'climateToday', 'latestObservation', 'referenceUpdatedAt'] })
     }
-    return { bundle: null, referenceProfile, calendarDays: 0, climateToday: current?.data()?.climateToday ?? null, warning: error.message }
+    return { bundle: null, referenceProfile, calendarDays: 0, climateToday: null, warning: error.message }
   }
 }
 
@@ -125,7 +134,11 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
     return !entry || !Number.isFinite(entry.temperatureMean) || !Number.isFinite(entry.precipitationSum)
   })
   const fallback = needsFallback.length
-    ? await loadReferenceDays(location, needsFallback, fetchImpl)
+    ? await loadReferenceDays(location, needsFallback, fetchImpl).catch(error => {
+      if (!station.length) throw error
+      console.warn('[reference] Proxy nicht verfügbar:', error.message)
+      return []
+    })
     : []
   const fallbackByDate = new Map(fallback.map((entry) => [entry.date, entry]))
 
@@ -137,7 +150,7 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
     const precipitationFromStation = Number.isFinite(measured.precipitationSum)
     const temperatureMean = temperatureFromStation ? measured.temperatureMean : proxy?.temperatureMean
     const precipitationSum = precipitationFromStation ? measured.precipitationSum : proxy?.precipitationSum
-    if (!Number.isFinite(temperatureMean) || !Number.isFinite(precipitationSum)) return []
+    if (!Number.isFinite(temperatureMean)) return []
     return [{
       ...proxy,
       ...measured,
@@ -146,10 +159,10 @@ export async function bestReferences(location, dates, referenceLayer, fetchImpl 
         : `${measured.source}+open-meteo-analysis-proxy`,
       kind: 'station-observation',
       temperatureMean,
-      precipitationSum,
+      precipitationSum: precipitationSum ?? null,
       variableSources: {
         temperature: temperatureFromStation ? measured.source : proxy?.source,
-        precipitation: precipitationFromStation ? measured.source : proxy?.source,
+        precipitation: precipitationFromStation ? measured.source : proxy?.source ?? null,
       },
     }]
   })

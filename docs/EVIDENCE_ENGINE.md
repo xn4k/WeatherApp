@@ -57,7 +57,7 @@ publicWeather/{locationId}/climateCalendar/{MM-DD}
 
 DWD MOSMIX-L ist eine stationsbezogene statistisch optimierte Punktprognose. Für Köln wird Station `10513` Köln/Bonn geladen. Stündliche KML-Werte werden zu lokalen Tagen verdichtet.
 
-MOSMIX bleibt außerhalb der ISOBAR-Fusion. Es ist ein unabhängiger Challenger im Scoreboard, keine zusätzliche Stimme, die das Fusionsergebnis unbemerkt verschiebt.
+MOSMIX bleibt außerhalb der ISOBAR-Fusion. Die Punktprognose wird separat bewertet. Gemeinsame Ausgangsmodelle können zu korrelierten Fehlern führen. Nur vollständig abgedeckte lokale Tage gehen in den jeweiligen Vergleich ein.
 
 ## 4. Evidence Shadow
 
@@ -98,7 +98,7 @@ Die Live-Fusion bleibt Champion. Eine Shadow-Promotion wird erst als prüfbar ma
 
 ## 7. Metriken und Grenzen
 
-Aktuell gespeichert werden Temperatur-MAE, Temperatur-CRPS, Niederschlags-MAE und Brier Scores für mindestens 1 mm beziehungsweise 10 mm. Skill-Auswertung und Evidence-Parameter bleiben nach den Horizonten 0–3, 4–7, 8–15 und 16–30 Tage getrennt.
+Aktuell gespeichert werden Temperatur-MAE, Temperatur-CRPS, Niederschlags-MAE und Brier Scores für mindestens 1 mm beziehungsweise 10 mm. Verifikation v2 trennt die Horizonte 1–3, 4–7, 8–15 und 16–30 Tage. Der Schlüssel `days-0-3` bleibt für die Live-Anzeige erhalten. Die [Verifikation](VERIFICATION.md) schließt den angebrochenen Tag und Proxywerte aus.
 
 Noch nicht abgeschlossen:
 
@@ -108,7 +108,7 @@ Noch nicht abgeschlossen:
 - Drift-Erkennung nach Provider- oder Modellversionswechseln;
 - belastbare Aussage, dass ISOBAR besser als Einzelmodelle oder kommerzielle Wetter-Apps ist.
 
-Diese letzten Aussagen brauchen reale Zukunftsdaten. Code kann die Lernphase korrekt vorbereiten, aber keine vergangenen 30 unabhängigen Tage herbeizaubern.
+Diese Aussagen brauchen reale Zukunftsdaten. Verschiedene Zieltage können statistisch abhängig sein.
 
 ## Quellen und Lizenzen
 

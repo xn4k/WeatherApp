@@ -82,7 +82,7 @@ async function modelOutlook(
         temperatureMin,
         temperatureMax,
         precipitationProbability: probabilities[index] ?? null,
-        precipitation: precipitation[index] ?? 0,
+        precipitation: precipitation[index] ?? null,
       }]
     })
     return [{
@@ -188,11 +188,11 @@ function buildFusion(results: EnsembleResult[]): OutlookFusion {
       temperatureP50: weightedQuantile(temperatureGroups, 0.5),
       temperatureP75: weightedQuantile(temperatureGroups, 0.75),
       temperatureP90: weightedQuantile(temperatureGroups, 0.9),
-      precipitationP10: weightedQuantile(precipitationGroups, 0.1),
-      precipitationP50: weightedQuantile(precipitationGroups, 0.5),
-      precipitationP90: weightedQuantile(precipitationGroups, 0.9),
-      rainProbability1mm: balancedProbability(precipitationGroups, 1),
-      rainProbability10mm: balancedProbability(precipitationGroups, 10),
+      precipitationP10: precipitationGroups.length ? weightedQuantile(precipitationGroups, 0.1) : null,
+      precipitationP50: precipitationGroups.length ? weightedQuantile(precipitationGroups, 0.5) : null,
+      precipitationP90: precipitationGroups.length ? weightedQuantile(precipitationGroups, 0.9) : null,
+      rainProbability1mm: precipitationGroups.length ? balancedProbability(precipitationGroups, 1) : null,
+      rainProbability10mm: precipitationGroups.length ? balancedProbability(precipitationGroups, 10) : null,
       modelCount: activeDays.length,
       memberCount: temperatureGroups.reduce((sum, values) => sum + values.length, 0),
     }]
@@ -235,9 +235,9 @@ async function ensembleModel(
     temperatureMedian: round1(quantile(day.temperature, 0.5)),
     temperatureP10: round1(quantile(day.temperature, 0.1)),
     temperatureP90: round1(quantile(day.temperature, 0.9)),
-    precipitationMedian: round1(quantile(day.precipitation, 0.5)),
-    precipitationP10: round1(quantile(day.precipitation, 0.1)),
-    precipitationP90: round1(quantile(day.precipitation, 0.9)),
+    precipitationMedian: day.precipitation.length ? round1(quantile(day.precipitation, 0.5)) : null,
+    precipitationP10: day.precipitation.length ? round1(quantile(day.precipitation, 0.1)) : null,
+    precipitationP90: day.precipitation.length ? round1(quantile(day.precipitation, 0.9)) : null,
   }))
   return {
     model: {
